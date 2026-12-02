@@ -1,18 +1,17 @@
 # Kadima lead generator for property managers (Make.com)
 
-Finds property management companies from Google Maps, looks up a contact email for each, and sends a 3-step email sequence that links the Kadima flyer.
+Finds property management companies from Google Maps, looks up a contact email for each, and sends a 3-step email sequence that links the DoorStax flyer.
 
 ## What's in this folder
 
 | File | Purpose |
 |---|---|
-| `kadima-property-manager-flyer.pdf` | The flyer (US Letter). Edit `flyer.html` and re-render to change it. |
-| `flyer.html`, `qr.svg` | Flyer source. The QR code points at your Kadima apply link. |
-| `email-templates.md` | Email 1 / 2 / 3 copy plus reply snippets. |
+| `DoorStax_Property_Manager.pdf` | The flyer (2 pages: overview + 500/1,000/2,000-door earnings example). |
+| `email-templates.md` | Email 1 / 2 / 3 copy plus reply snippets, written around the DoorStax flyer. |
 | `leads-sheet-template.csv` | Column headers for the **Leads** tab. |
 | `search-queue-template.csv` | Column headers for the **Search Queue** tab. |
 
-**Before you send anything, replace** `[Your Name] | [Phone] | [Email]` and the legal line at the bottom of the flyer, and confirm every **[CONFIRM]** item in the email templates with Kadima.
+**Before you send anything:** fill in sender details and postal address in the Config store, host the PDF at a public URL (`flyer_url`), and confirm the **[CONFIRM]** items in the email templates. The flyer's earnings figures are illustrative and its comparison to AppFolio is a competitor claim, so have whoever owns DoorStax/Kadima marketing approve the wording before it goes to a cold list.
 
 ---
 
@@ -111,8 +110,7 @@ Honor opt-outs promptly. The law gives 10 business days, but do it the same day.
 - [ ] Working opt-out in every email, honored within 10 business days
 - [ ] Suppression list: never email an unsubscribed or bounced address again, and keep the sheet backed up so it isn't lost
 - [ ] **US recipients only.** Canada (CASL), the UK, the EU and others have stricter consent rules for cold email. Don't search those places.
-- [ ] Get Kadima's OK on the flyer and email wording. Processor and ISO marketing materials usually need approval, and rate, fee, savings and "free" claims are the usual problems.
-- [ ] Don't promise surcharging or convenience fees to tenants. State and card-brand rules vary.
+- [ ] Get DoorStax's and Kadima's OK on the flyer and email wording. The flyer makes earnings claims (illustrative, with a disclaimer) and names AppFolio; processor marketing materials usually need approval, and earnings, rate and savings claims are the usual problems.
 - [ ] Check the Google Places API terms for storing results. Storing `place_id` is allowed indefinitely; caching other fields has limits, so refresh from the API rather than treating the sheet as a permanent database.
 - [ ] Check Hunter/Apollo terms for the data you store.
 
