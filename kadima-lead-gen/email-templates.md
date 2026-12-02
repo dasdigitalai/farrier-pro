@@ -3,7 +3,7 @@
 Placeholders in `{{double braces}}` map to columns in the Leads sheet or the Make Config store.
 Every claim below comes from the DoorStax flyer (`DoorStax_Property_Manager.pdf`). The flyer's own disclaimer applies: earnings are illustrative estimates, not a quote or guarantee. Don't add numbers that aren't on the flyer.
 
-Send short, plain-text-style emails. Link the flyer (`{{flyer_url}}`), don't attach it.
+**Email 1** is sent as HTML with the flyer pages embedded in the body and **no attachment**: use `email-assets/email-1.html` (the text below is its copy). **Emails 2 and 3** are short plain text and point to DoorStax.com.
 
 ---
 
@@ -26,7 +26,8 @@ payment volume they already create: rent settles to your own Kadima Payments mer
 books reconcile nightly, and owner statements and payouts come from the same ledger.
 Pricing is $1 per door per month (no % of rent, no setup fees).
 
-One-page overview with an example at 500 doors: {{flyer_url}}
+The flyer is below, including an example at 500 doors.
+[flyer pages embedded here]
 
 Are you the right person to ask about how {{company}} handles rent collection today?
 If not, point me to the right person and I'll leave you alone.
@@ -51,7 +52,7 @@ Following up in case my note got buried. Short version: DoorStax collects rent b
 reconciles nightly, handles owner payouts, and your merchant account earns on the volume you
 already process. Your data comes over with a CSV import.
 
-Overview and the 500-door example: {{flyer_url}}
+Flyer is in my first email, or see DoorStax.com.
 
 Worth a 10-minute look at your numbers? I'll tell you honestly whether it makes sense for {{company}}.
 
@@ -68,7 +69,7 @@ Unsubscribe: {{unsubscribe_url}}
 Hi {{first_name_or_"there"}},
 
 I'll stop here so I don't clutter your inbox. If changing how {{company}} collects rent ever
-comes up, the overview is here: {{flyer_url}}, or you can reach me at {{sender_phone}}.
+comes up, see DoorStax.com or reach me at {{sender_phone}}.
 
 Thanks for your time,
 {{sender_name}}

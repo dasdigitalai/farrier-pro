@@ -8,10 +8,12 @@ Finds property management companies from Google Maps, looks up a contact email f
 |---|---|
 | `DoorStax_Property_Manager.pdf` | The flyer (2 pages: overview + 500/1,000/2,000-door earnings example). |
 | `email-templates.md` | Email 1 / 2 / 3 copy plus reply snippets, written around the DoorStax flyer. |
+| `email-assets/email-1.html` | HTML version of Email 1 with the flyer embedded. |
+| `email-assets/doorstax-flyer-1.png`, `-2.png` | Flyer pages as images, for embedding. |
 | `leads-sheet-template.csv` | Column headers for the **Leads** tab. |
 | `search-queue-template.csv` | Column headers for the **Search Queue** tab. |
 
-**Before you send anything:** fill in sender details and postal address in the Config store, host the PDF at a public URL (`flyer_url`), and confirm the **[CONFIRM]** items in the email templates. The flyer's earnings figures are illustrative and its comparison to AppFolio is a competitor claim, so have whoever owns DoorStax/Kadima marketing approve the wording before it goes to a cold list.
+**Before you send anything:** fill in sender details and postal address in the Config store, host the two flyer PNGs at public URLs (`flyer_page1_url`, `flyer_page2_url`), and confirm the **[CONFIRM]** items in the email templates. The flyer's earnings figures are illustrative and its comparison to AppFolio is a competitor claim, so have whoever owns DoorStax/Kadima marketing approve the wording before it goes to a cold list.
 
 ---
 
@@ -38,9 +40,9 @@ Keeping this as four small scenarios (not one giant one) makes each one easy to 
 3. **Google Sheet** named `Kadima PM Leads` with two tabs:
    - `Leads`: paste the header row from `leads-sheet-template.csv`
    - `Search Queue`: paste `search-queue-template.csv`
-4. **Host the flyer** at a public URL (Google Drive "anyone with link", or any web host) and note it as `flyer_url`.
+4. **Host the flyer images** (`email-assets/doorstax-flyer-1.png` and `-2.png`) on a public web host and note the URLs as `flyer_page1_url` and `flyer_page2_url`.
 5. **Sending address**: don't send cold email from your main business domain. Buy a lookalike domain (e.g. `getkadima-yourname.com`), set up SPF, DKIM and DMARC, and **warm it up for 2 to 3 weeks** at a few emails a day before ramping. Connect that mailbox to Make's Gmail module (Google Workspace recommended).
-6. In Make, create a **Data Store** (or a sheet tab) named `Config` for: `flyer_url`, `sender_name`, `sender_phone`, `postal_address`, `daily_send_cap`.
+6. In Make, create a **Data Store** (or a sheet tab) named `Config` for: `flyer_page1_url`, `flyer_page2_url`, `sender_name`, `sender_phone`, `postal_address`, `daily_send_cap`.
 
 ---
 
@@ -76,7 +78,11 @@ Keeping this as four small scenarios (not one giant one) makes each one easy to 
 | 4 | **Gmail: Send an Email** (per route) | To `{{email}}`. Body from `email-templates.md`. For B and C, reply in the same thread (set the **Thread ID** from the sheet) so it reads as a follow-up. |
 | 5 | **Google Sheets: Update Row** | `step = step + 1`, `last_sent_at = now`, `thread_id` (route A only). After Email 3, `status = Sequence done`. |
 
-**Link the flyer, don't attach it.** Attachments, especially PDFs, in cold email raise spam scores. If you want a visual in the email, embed an image of the flyer that links to the PDF.
+**Flyer in the email: embedded in the body, no attachment.**
+- Send Email 1 as **HTML** using `email-assets/email-1.html`. It shows the two flyer pages (`email-assets/doorstax-flyer-1.png`, `-2.png`) in the body, each linking to DoorStax.com.
+- Host both PNGs at public URLs (Google Drive share links often don't render in email, so use a plain web host, S3, or your site) and put them in Config as `flyer_page1_url` and `flyer_page2_url`.
+- Many mail clients block images until the reader allows them, so the text above the images has to make sense on its own. The email's copy is written that way.
+- No PDF is attached, which is better for spam filtering. Emails 2 and 3 are text only.
 
 **Unsubscribe link (`{{unsubscribe_url}}`):** `https://hook.<region>.make.com/<webhook-id>?id={{lead_id}}`. It's handled by Scenario 4.
 
