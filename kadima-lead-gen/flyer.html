@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kadima Payments for Property Managers</title>
+<style>
+  /* ===== EDIT THESE ===== */
+  :root{
+    --navy:#0b2a4a; --teal:#0fa3a3; --ink:#1c2733; --muted:#5b6b7b; --bg:#f4f8fb;
+  }
+  @page{ size:8.5in 11in; margin:0 }
+  *{ box-sizing:border-box; margin:0; padding:0 }
+  body{ font-family:"Helvetica Neue",Arial,sans-serif; color:var(--ink); width:8.5in; height:11in; background:#fff; position:relative; overflow:hidden }
+  .hero{ background:var(--navy); color:#fff; padding:.45in .6in .42in; position:relative }
+  .hero:after{ content:""; position:absolute; left:0; right:0; bottom:-18px; height:36px; background:var(--teal); transform:skewY(-1.2deg); transform-origin:left bottom; z-index:0 }
+  .eyebrow{ font-size:11pt; letter-spacing:.14em; text-transform:uppercase; color:#8fe3e3; font-weight:700 }
+  h1{ font-size:33pt; line-height:1.08; margin:.12in 0 .14in; font-weight:800; position:relative; z-index:1 }
+  .sub{ font-size:13.5pt; line-height:1.4; color:#d6e4f0; max-width:7.2in; position:relative; z-index:1 }
+  .content{ padding:.5in .6in 0 }
+  .grid{ display:grid; grid-template-columns:1fr 1fr; gap:.18in .22in }
+  .card{ background:var(--bg); border-radius:10px; padding:.17in .2in; border-left:5px solid var(--teal) }
+  .card h3{ font-size:12.5pt; color:var(--navy); margin-bottom:.04in }
+  .card p{ font-size:10.5pt; line-height:1.4; color:var(--muted) }
+  .band{ margin-top:.18in; border:2px solid var(--navy); border-radius:10px; padding:.16in .22in; display:flex; gap:.2in; align-items:center }
+  .band b{ font-size:12.5pt; color:var(--navy) }
+  .band p{ font-size:10.5pt; color:var(--muted); line-height:1.4; margin-top:.03in }
+  .cta{ position:absolute; left:0; right:0; bottom:.55in; background:var(--bg); padding:.22in .6in; display:flex; align-items:center; gap:.3in; border-top:4px solid var(--teal) }
+  .qr{ width:1.25in; height:1.25in; background:#fff; padding:6px; border-radius:8px; flex:none }
+  .qr img{ width:100%; height:100%; display:block }
+  .cta h2{ font-size:19pt; color:var(--navy); margin-bottom:.05in }
+  .cta p{ font-size:11pt; color:var(--ink); line-height:1.4 }
+  .contact{ margin-top:.08in; font-weight:700; color:var(--navy); font-size:11pt }
+  .fine{ position:absolute; bottom:.14in; left:.6in; right:.6in; font-size:7pt; color:#8895a3; line-height:1.3 }
+.steps{ display:flex; gap:.2in; margin-top:.2in }
+  .step{ flex:1; text-align:center; font-size:10.5pt; color:var(--muted); line-height:1.35 }
+  .step span{ display:flex; width:.42in; height:.42in; margin:0 auto .07in; border-radius:50%; background:var(--teal); color:#fff; font-weight:800; font-size:14pt; align-items:center; justify-content:center }
+  .step b{ display:block; color:var(--navy); font-size:11.5pt }
+</style>
+</head>
+<body>
+  <div class="hero">
+    <div class="eyebrow">Payments for property managers</div>
+    <h1>Get rent in faster.<br>Chase it less.</h1>
+    <p class="sub">Let tenants pay rent online by card or bank transfer, set up recurring payments, and see every payment in one place &mdash; through Kadima Payments.</p>
+  </div>
+
+  <div class="content">
+    <div class="grid">
+      <div class="card"><h3>Card &amp; ACH rent payments</h3><p>Give tenants the choice to pay by debit/credit card or directly from their bank account.</p></div>
+      <div class="card"><h3>Recurring payments</h3><p>Set rent to collect automatically each month so late payments and reminder calls drop off.</p></div>
+      <div class="card"><h3>Pay links &amp; online checkout</h3><p>Send a secure payment link by text or email &mdash; no app for the tenant to download.</p></div>
+      <div class="card"><h3>Clear reporting</h3><p>Reconcile deposits and payments in one dashboard instead of piecing together checks and spreadsheets.</p></div>
+    </div>
+
+    <div class="band">
+      <div>
+        <b>Works with how you already run your portfolio.</b>
+        <p>Kadima offers integrations and an API for property-management and accounting software. Ask us whether yours is supported.</p>
+      </div>
+    </div>
+    <div class="steps">
+      <div class="step"><span>1</span><b>Apply</b>Quick online application</div>
+      <div class="step"><span>2</span><b>Get set up</b>We help you configure rent payments</div>
+      <div class="step"><span>3</span><b>Collect</b>Tenants pay online, you reconcile easily</div>
+    </div>
+  </div>
+
+  <div class="cta">
+    <div class="qr"><img src="qr.svg" alt="QR code to apply"></div>
+    <div>
+      <h2>See it for your properties</h2>
+      <p>Scan to start an application, or reply to our email for a no-pressure walkthrough and a quote based on your portfolio.</p>
+      <div class="contact">[Your Name] &nbsp;|&nbsp; [Phone] &nbsp;|&nbsp; [Email]</div>
+    </div>
+  </div>
+  <div class="fine">Subject to application and underwriting approval. Pricing depends on your business profile and volume. Card and ACH processing services provided through Kadima Payments and its partners. [Add your company legal name and any disclosures Kadima requires.]</div>
+</body>
+</html>
