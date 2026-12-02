@@ -40,7 +40,7 @@ Keeping this as four small scenarios (not one giant one) makes each one easy to 
 3. **Google Sheet** named `Kadima PM Leads` with two tabs:
    - `Leads`: paste the header row from `leads-sheet-template.csv`
    - `Search Queue`: paste `search-queue-template.csv`
-4. **Host the flyer images** (`email-assets/doorstax-flyer-1.png` and `-2.png`) on a public web host and note the URLs as `flyer_page1_url` and `flyer_page2_url`.
+4. **Flyer images:** served from `public/email/` after the branch is deployed (see Scenario 2). Note the two URLs as `flyer_page1_url` and `flyer_page2_url`.
 5. **Sending address**: don't send cold email from your main business domain. Buy a lookalike domain (e.g. `getkadima-yourname.com`), set up SPF, DKIM and DMARC, and **warm it up for 2 to 3 weeks** at a few emails a day before ramping. Connect that mailbox to Make's Gmail module (Google Workspace recommended).
 6. In Make, create a **Data Store** (or a sheet tab) named `Config` for: `flyer_page1_url`, `flyer_page2_url`, `sender_name`, `sender_phone`, `postal_address`, `daily_send_cap`.
 
@@ -80,7 +80,7 @@ Keeping this as four small scenarios (not one giant one) makes each one easy to 
 
 **Flyer in the email: embedded in the body, no attachment.**
 - Send Email 1 as **HTML** using `email-assets/email-1.html`. It shows the two flyer pages (`email-assets/doorstax-flyer-1.png`, `-2.png`) in the body, each linking to DoorStax.com.
-- Host both PNGs at public URLs (Google Drive share links often don't render in email, so use a plain web host, S3, or your site) and put them in Config as `flyer_page1_url` and `flyer_page2_url`.
+- The PNGs are copied into the app's `public/email/` folder. Once this branch is merged and deployed, they're served at `https://<your-app-domain>/email/doorstax-flyer-1.png` and `.../doorstax-flyer-2.png`. Put those two URLs in Config as `flyer_page1_url` and `flyer_page2_url`, and open each in a browser to confirm it loads before sending. (Google Drive share links often don't render in email.)
 - Many mail clients block images until the reader allows them, so the text above the images has to make sense on its own. The email's copy is written that way.
 - No PDF is attached, which is better for spam filtering. Emails 2 and 3 are text only.
 
