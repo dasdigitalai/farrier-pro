@@ -220,6 +220,24 @@
   .appt-filter-btn.active { background:var(--blue); color:#fff; border-color:var(--blue); }
   .appt-search-row { padding:12px 14px; background:var(--surface); border-radius:var(--radius-sm); margin-bottom:8px; box-shadow:var(--shadow); border-left:4px solid #7C3AED; cursor:pointer; }
   .appt-search-row:active { opacity:0.75; }
+
+  /* ── CALENDAR ── */
+  .cal-grid { display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:4px; }
+  .cal-dow { text-align:center; font-size:0.68rem; font-weight:700; color:var(--text-muted); text-transform:uppercase; padding:2px 0 4px; }
+  .cal-cell { min-height:64px; padding:4px 2px; background:var(--surface); border:2px solid transparent; border-radius:10px; box-shadow:var(--shadow); display:flex; flex-direction:column; align-items:center; gap:2px; font-family:inherit; color:var(--text); cursor:pointer; }
+  .cal-cell.blank { background:transparent; box-shadow:none; cursor:default; }
+  .cal-cell.selected { border-color:var(--blue); }
+  .cal-cell:not(.blank):active { opacity:0.75; }
+  .cal-num { width:24px; height:24px; line-height:24px; text-align:center; border-radius:50%; font-size:0.85rem; font-weight:700; }
+  .cal-cell.today .cal-num { background:var(--blue); color:#fff; }
+  .cal-chip { display:block; width:100%; border-radius:6px; padding:0 2px; font-size:0.62rem; font-weight:700; line-height:1.35; text-align:center; white-space:nowrap; }
+  .cal-chip.g { background:var(--success-bg); color:#166534; }
+  .cal-chip.a { background:var(--warning-bg); color:#92400e; }
+  .cal-chip.b { background:#dbeafe; color:#1e40af; }
+  .cal-appt { padding:12px 14px; background:var(--surface); border-radius:var(--radius-sm); margin-bottom:8px; box-shadow:var(--shadow); border-left:4px solid var(--blue); cursor:pointer; }
+  .cal-appt:active { opacity:0.75; }
+  .cal-appt.cancelled { opacity:0.55; border-left-color:var(--danger); }
+  .cal-appt.cancelled .cal-appt-name { text-decoration:line-through; }
   .info-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
   .info-row:last-child { border-bottom: none; }
   .info-row-label { font-size: 0.85rem; color: var(--text-muted); font-weight: 600; }
@@ -371,6 +389,10 @@
       <button class="big-btn" onclick="goTo('screen-appt-search'); loadApptSearch()">
         <div class="big-btn-icon" style="background:#7C3AED;">📅</div>
         <div class="big-btn-label">Find Appointment</div>
+      </button>
+      <button class="big-btn" onclick="openCalendar()">
+        <div class="big-btn-icon" style="background:#BE185D;">🗓️</div>
+        <div class="big-btn-label">Calendar</div>
       </button>
       <button class="big-btn" onclick="goTo('screen-invoices'); loadOpenInvoices()">
         <div class="big-btn-icon cyan">💰</div>
@@ -1049,6 +1071,37 @@
 </div>
 
 <!-- ══════════════════════════════════════════ -->
+<!-- SCREEN: CALENDAR (month / week + day list) -->
+<!-- ══════════════════════════════════════════ -->
+<div class="screen hidden" id="screen-calendar">
+  <div class="header">
+    <button class="back-btn" onclick="goBack()">‹</button>
+    <div class="header-title">Calendar</div>
+  </div>
+  <div style="padding:12px 16px 0; flex-shrink:0; background:var(--bg);">
+    <div style="display:flex; gap:8px; margin-bottom:10px;">
+      <button class="appt-filter-btn active" id="cal-view-month" onclick="setCalendarView('month')">Month</button>
+      <button class="appt-filter-btn" id="cal-view-week" onclick="setCalendarView('week')">Week</button>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
+      <button class="appt-filter-btn" style="flex:0 0 44px;" onclick="stepCalendar(-1)" aria-label="Previous">‹</button>
+      <div id="cal-title" style="flex:1; text-align:center; font-weight:800; font-size:1rem;"></div>
+      <button class="appt-filter-btn" style="flex:0 0 60px;" onclick="calendarToday()">Today</button>
+      <button class="appt-filter-btn" style="flex:0 0 44px;" onclick="stepCalendar(1)" aria-label="Next">›</button>
+    </div>
+  </div>
+  <div class="scroll-body" style="padding-top:4px;">
+    <div id="cal-grid"></div>
+    <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap; font-size:0.72rem; color:var(--text-muted); margin:10px 0 2px;">
+      <span><span class="cal-chip g" style="display:inline-block; width:auto; padding:0 5px;">✓</span> Confirmed</span>
+      <span><span class="cal-chip a" style="display:inline-block; width:auto; padding:0 5px;">⏳</span> Other</span>
+      <span><span class="cal-chip b" style="display:inline-block; width:auto; padding:0 5px;">🐴</span> Horses done</span>
+    </div>
+    <div id="cal-day"></div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════ -->
 <!-- SCREEN: DAY ROUTE                         -->
 <!-- ══════════════════════════════════════════ -->
 <div class="screen hidden" id="screen-route">
@@ -1444,6 +1497,7 @@
 <script src="/lib/shopping-list.js"></script>
 <script src="/lib/inventory-search.js"></script>
 <script src="/lib/horse-history.js"></script>
+<script src="/lib/calendar-data.js"></script>
 
 <script>
 // ── FIREBASE INIT ──
@@ -3025,6 +3079,149 @@ function filterApptResults() {
         </div>
       </div>`;
   }).join('');
+}
+
+// ── CALENDAR ──
+// Month or week grid on top, the tapped day's appointments and horses done below.
+// Day math and grouping live in lib/calendar-data.js (shared logic, unit-tested); dates are
+// local ('YYYY-MM-DD' keys) — never toISOString(), which is UTC and flips the day in the evening.
+const calState = { view: 'month', sel: null, appts: [], days: {}, invoices: [], apptsLoaded: false, apptsError: '' };
+
+function calToday() { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+
+function openCalendar() {
+  calState.sel = calToday();
+  calState.apptsLoaded = false;
+  calState.apptsError = '';
+  goTo('screen-calendar');
+  renderCalendar();
+  loadCalendarData();
+}
+
+// Appointments and invoices load independently: the grid fills in as soon as appointments
+// arrive, and "horses done" tops up when the invoices do (an offline query with nothing
+// cached can hang, so neither waits on the other).
+function loadCalendarData() {
+  const uid = bizId();
+  if (!uid) { calState.apptsLoaded = true; renderCalendar(); return; }
+  const rows = (col) => db.collection(col).where('farrierId', '==', uid).get().then(s => s.docs.map(d => ({ id: d.id, ...d.data() })));
+  const regroup = () => { calState.days = FarriCalendar.groupByDay(calState.appts, calState.invoices); renderCalendar(); };
+  rows('appointments')
+    .then(r => { calState.appts = r; calState.apptsLoaded = true; regroup(); })
+    .catch(e => { console.error('calendar appointments:', e); calState.apptsLoaded = true; calState.apptsError = e.message || 'Could not load appointments.'; renderCalendar(); });
+  rows('invoices')
+    .then(r => { calState.invoices = r; regroup(); })
+    .catch(e => console.error('calendar invoices:', e));
+}
+
+function setCalendarView(v) {
+  calState.view = v;
+  renderCalendar();
+}
+
+function stepCalendar(dir) {
+  const s = calState.sel;
+  if (calState.view === 'month') {
+    const t = calToday();
+    const m = new Date(s.getFullYear(), s.getMonth() + dir, 1);
+    // Land on today when stepping into the current month, otherwise the 1st.
+    calState.sel = (m.getFullYear() === t.getFullYear() && m.getMonth() === t.getMonth()) ? t : m;
+  } else {
+    calState.sel = FarriCalendar.addDays(s, dir * 7);
+  }
+  renderCalendar();
+}
+
+function calendarToday() { calState.sel = calToday(); renderCalendar(); }
+
+function selectCalendarDay(key) {
+  const d = FarriCalendar.parseKey(key);
+  if (!d) return;
+  calState.sel = d;
+  renderCalendar();
+}
+
+function renderCalendar() {
+  const C = FarriCalendar;
+  const sel = calState.sel || calToday();
+  const selKey = C.keyOf(sel);
+  const todayKey = C.keyOf(calToday());
+
+  document.getElementById('cal-view-month').classList.toggle('active', calState.view === 'month');
+  document.getElementById('cal-view-week').classList.toggle('active', calState.view === 'week');
+
+  const ws = C.startOfWeek(sel);
+  document.getElementById('cal-title').textContent = calState.view === 'month'
+    ? sel.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+    : `${ws.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${C.addDays(ws, 6).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
+
+  const cell = (d) => {
+    if (!d) return '<div class="cal-cell blank"></div>';
+    const k = C.keyOf(d);
+    const s = C.summarize(calState.days[k]);
+    const chips = (s.confirmed ? `<span class="cal-chip g">✓ ${s.confirmed}</span>` : '')
+      + (s.other ? `<span class="cal-chip a">⏳ ${s.other}</span>` : '')
+      + (s.done ? `<span class="cal-chip b">🐴 ${s.done}</span>` : '');
+    return `<button class="cal-cell${k === todayKey ? ' today' : ''}${k === selKey ? ' selected' : ''}" onclick="selectCalendarDay('${k}')" aria-label="${escapeHtml(d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }))}"><span class="cal-num">${d.getDate()}</span>${chips}</button>`;
+  };
+  const weeks = calState.view === 'month'
+    ? C.monthWeeks(sel.getFullYear(), sel.getMonth())
+    : [Array.from({ length: 7 }, (_, i) => C.addDays(ws, i))];
+  document.getElementById('cal-grid').innerHTML =
+    `<div class="cal-grid">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(n => `<div class="cal-dow">${n}</div>`).join('')}${weeks.flat().map(cell).join('')}</div>`;
+
+  renderCalendarDay(selKey, sel);
+}
+
+function renderCalendarDay(key, date) {
+  const C = FarriCalendar;
+  const el = document.getElementById('cal-day');
+  const heading = `<div class="section-label" style="margin-top:16px;">${escapeHtml(date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }))}</div>`;
+  if (!calState.apptsLoaded) { el.innerHTML = heading + '<div style="text-align:center;color:var(--text-muted);padding:24px 0;font-size:0.9rem;">Loading…</div>'; return; }
+  if (calState.apptsError) { el.innerHTML = heading + `<div style="padding:12px;font-size:0.82rem;color:#c62828;background:#fff8f8;border-radius:8px;border:1px solid #fca5a5;">Could not load appointments: ${escapeHtml(calState.apptsError)}</div>`; return; }
+
+  const day = calState.days[key] || { appts: [], done: [] };
+  const live = day.appts.filter(C.isLive);
+  const booked = live.reduce((n, a) => n + (C.horsesOf(a).length || Number(a.numberOfHorses) || 0), 0);
+
+  const apptCard = (a) => {
+    const st = a.status || 'pending';
+    const badge = st === 'cancelled' ? 'badge-danger' : (st === 'confirmed' || st === 'confirmed_by_customer') ? 'badge-success' : (st === 'completed' || st === 'invoiced') ? 'badge-blue' : 'badge-warning';
+    const label = (st === 'confirmed_by_customer' ? 'confirmed' : st).replace(/_/g, ' ');
+    const horses = C.horsesOf(a);
+    const horseLines = horses.length
+      ? horses.map(h => `<div>🐴 <strong>${escapeHtml(h.name)}</strong>${h.services.length ? `<span style="color:var(--text-muted);"> — ${escapeHtml(h.services.join(', '))}</span>` : ''}</div>`).join('')
+      : (a.numberOfHorses || (a.services || []).length)
+        ? `<div style="color:var(--text-muted);">${a.numberOfHorses ? `🐴 ${escapeHtml(a.numberOfHorses)} horse${a.numberOfHorses == 1 ? '' : 's'}` : ''}${(a.services || []).length ? `${a.numberOfHorses ? ' · ' : ''}${escapeHtml(a.services.join(', '))}` : ''}</div>`
+        : '';
+    const where = [a.address, a.city, a.state].filter(Boolean).join(', ');
+    return `
+      <div class="cal-appt${st === 'cancelled' ? ' cancelled' : ''}" onclick="openCalendarAppt('${escapeHtml(a.id)}')">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+          <div class="cal-appt-name" style="font-weight:700;font-size:0.92rem;">${a.requestedTime ? `<span style="color:var(--blue);">${escapeHtml(fmtTime(a.requestedTime))}</span> ` : ''}${escapeHtml(a.customerName || 'Unknown')}${a.farmName ? ' — ' + escapeHtml(a.farmName) : ''}</div>
+          <span class="badge ${badge}" style="flex-shrink:0;">${escapeHtml(label)}</span>
+        </div>
+        ${where ? `<div style="font-size:0.8rem;color:var(--text-muted);margin-top:4px;">📍 ${escapeHtml(where)}</div>` : ''}
+        ${horseLines ? `<div style="font-size:0.82rem;margin-top:4px;">${horseLines}</div>` : ''}
+      </div>`;
+  };
+
+  const doneRow = (h) => `
+    <div class="card" style="padding:10px 12px;margin-bottom:6px;background:#f0f9ff;box-shadow:none;border:1px solid #dbeafe;">
+      <div style="font-size:0.9rem;">✅ <strong>${escapeHtml(h.horse)}</strong><span style="color:var(--text-muted);"> · ${escapeHtml(h.customer)}${h.farm ? ` (${escapeHtml(h.farm)})` : ''}</span></div>
+      ${h.services.length || h.invoiceNumber ? `<div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px;">${escapeHtml(h.services.join(', '))}${h.invoiceNumber ? `${h.services.length ? ' · ' : ''}Invoice #${escapeHtml(h.invoiceNumber)}` : ''}</div>` : ''}
+    </div>`;
+
+  el.innerHTML = heading
+    + `<div style="font-weight:700;font-size:0.9rem;margin-bottom:8px;">📋 Appointments (${live.length})${booked ? `<span style="color:var(--text-muted);font-weight:500;"> · ${booked} horse${booked === 1 ? '' : 's'} booked</span>` : ''}</div>`
+    + (day.appts.length ? day.appts.map(apptCard).join('') : '<div style="color:var(--text-muted);font-size:0.88rem;margin-bottom:8px;">No appointments this day.</div>')
+    + `<div style="font-weight:700;font-size:0.9rem;margin:16px 0 8px;">🐴 Horses done (${day.done.length})</div>`
+    + (day.done.length ? day.done.map(doneRow).join('') : '<div style="color:var(--text-muted);font-size:0.82rem;">No horses recorded as done this day. They appear here once they\'re on an invoice, or the appointment is marked completed.</div>');
+}
+
+function openCalendarAppt(id) {
+  const a = calState.appts.find(x => x.id === id);
+  if (a) startEditAppointment(a);
 }
 
 // ── DAY ROUTE / SMART ROUTE ──
