@@ -1,7 +1,9 @@
 # Windows version of setup.sh. Run it with:   setup.cmd
 # Needs Python 3.11+ and git. Safe to re-run.
 #   set SELLBIRD_REF=v0.5.0 && setup.cmd      pins upstream to a tag or commit
-$ErrorActionPreference = 'Stop'
+# Native tools (py, git, pip) write progress and warnings to stderr; Windows PowerShell 5.1
+# turns that into a fatal error under 'Stop'. Exit codes are checked explicitly instead.
+$ErrorActionPreference = 'Continue'
 Set-Location $PSScriptRoot
 
 $repo = if ($env:SELLBIRD_REPO) { $env:SELLBIRD_REPO } else { 'https://github.com/ethanplusai/sellbird.git' }
@@ -17,7 +19,7 @@ $py = $null
 foreach ($c in @(@('py','-3.13'), @('py','-3.12'), @('py','-3.11'), @('python3'), @('python'))) {
   if (-not (Get-Command $c[0] -ErrorAction SilentlyContinue)) { continue }
   $extra = @(); if ($c.Count -gt 1) { $extra = $c[1..($c.Count - 1)] }
-  & $c[0] @extra -c 'import sys; sys.exit(0 if sys.version_info >= (3,11) else 1)' 2>$null
+  & $c[0] @extra -c 'import sys; sys.exit(0 if sys.version_info >= (3,11) else 1)' *> $null
   if ($LASTEXITCODE -eq 0) { $py = $c; break }
 }
 if (-not $py) { Fail 'Need Python 3.11 or newer. Install it from https://www.python.org/downloads/ and tick "Add python.exe to PATH".' }
