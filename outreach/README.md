@@ -43,15 +43,13 @@ Then, for each workspace (`farritech`, `doorstax`):
    default is thin for farriers (mobile trade, no storefront); use Serper or DataForSEO, or bring your own list
    with `./sb <ws> import list.csv`.
 6. **Confirm the offer** in the dashboard (Your company, Your offer). The `entry` offers in the configs are
-   proposals: FarriTech's is the free trial, DoorStax's is the 14-day trial on their own portfolio.
+   proposals: FarriTech's is the 30-day free trial, DoorStax's is the 14-day trial on their own portfolio.
 7. **Start:** `./sb <ws> dashboard` (private link, approve drafts there), then `./sb <ws> run`.
 
 `./sb <farritech|doorstax> <any sellbird command>` runs Sellbird against that workspace.
 
 ## Things to decide before the first send
 
-- **FarriTech trial length.** The config says "free trial, no card"; `KADIMA-SUBSCRIPTIONS-PLAN.md` says 30 days
-  but is marked a proposal. Confirm, then fix `pricing` and `product_knowledge.md`.
 - **DoorStax claims.** `skills/product_knowledge.md` bans guaranteeing earnings, saying DoorStax holds funds or is
   merchant of record, and quoting launch timelines. It follows doorstax.com; if the site changes, update the file.
 - **Cold email law.** Both lists are US, so CAN-SPAM applies (postal address, working opt-out). Sellbird honours

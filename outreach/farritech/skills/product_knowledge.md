@@ -20,7 +20,7 @@ tradespeople, not office workers: short, plain, no software jargon.
 - Mobile app plus desktop web app.
 
 ## Price
-$59.99 a month or $599 a year. Free trial, no card to start. <!-- TODO confirm trial length -->
+$59.99 a month or $599 a year. 30-day free trial, no card to start.
 
 ## Never claim
 - Anything about tax or legal advice. Dual pricing rules differ by state: never tell a farrier it is "legal everywhere" or that it "saves fees".
