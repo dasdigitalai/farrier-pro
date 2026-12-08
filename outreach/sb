@@ -7,4 +7,16 @@ case "$ws" in farritech|doorstax) ;; *) echo "usage: ./sb <farritech|doorstax> <
 [ -x "$here/.venv/bin/sellbird" ] || { echo "Run ./setup.sh first." >&2; exit 1; }
 export SELLBIRD_HOME="$here/$ws"
 cd "$SELLBIRD_HOME"
+# Sellbird only looks for .env beside its own code, not in SELLBIRD_HOME, so load the
+# workspace's .env into the environment here. Values already set in the shell win.
+if [ -f .env ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    case "$line" in ''|'#'*) continue;; esac
+    k="${line%%=*}"; v="${line#*=}"
+    [ "$k" = "$line" ] && continue
+    v="${v#\"}"; v="${v%\"}"; v="${v#\'}"; v="${v%\'}"
+    [ -n "$v" ] && [ -z "${!k+x}" ] && export "$k=$v"
+  done < .env
+fi
 exec "$here/.venv/bin/sellbird" "$@"
