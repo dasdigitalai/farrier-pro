@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# ./sb <farritech|doorstax> <sellbird args...>   e.g.  ./sb doorstax dashboard
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+ws="${1:-}"; shift || true
+case "$ws" in farritech|doorstax) ;; *) echo "usage: ./sb <farritech|doorstax> <command> [args]" >&2; exit 2;; esac
+[ -x "$here/.venv/bin/sellbird" ] || { echo "Run ./setup.sh first." >&2; exit 1; }
+export SELLBIRD_HOME="$here/$ws"
+cd "$SELLBIRD_HOME"
+exec "$here/.venv/bin/sellbird" "$@"

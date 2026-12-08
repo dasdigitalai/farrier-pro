@@ -1,0 +1,17 @@
+# Upstream Sellbird (AGPL-3.0) is cloned here by setup.sh, never committed.
+.upstream/
+.venv/
+
+# Per-workspace secrets and state. Credentials, mailbox tokens and the
+# prospect database must never be committed.
+*/.env
+*/data/
+*/prompts/
+*/sellbird.yaml
+
+# setup.sh copies upstream's stock skills into each workspace. Only our own
+# product files are tracked.
+*/skills/*
+!*/skills/product_knowledge.md
+!*/skills/competitive_intel.md
+!*/skills/email_rules.md

@@ -1,0 +1,100 @@
+# Sellbird workspace: DoorStax (selling to property managers).
+# Replace every <PLACEHOLDER>. Nothing sends until you approve it (require_approval).
+
+persona:
+  name: "<YOUR NAME>"
+  company: "DoorStax"
+  role: "<YOUR ROLE>"
+  email: "<you@your-sending-domain>"   # use a separate sending domain, not doorstax.com itself
+  linkedin: ""               # optional profile URL; unused while linkedin is disabled
+  tone: "direct, numerate, low-hype; speaks to a property manager about revenue and reconciliation, not buzzwords"
+
+product:
+  name: "DoorStax"
+  description: >-
+    Payments-first property management software. Property managers collect
+    rent by bank (ACH) or card, reconcile automatically against processor
+    settlement every night, pay owners from the same ledger, and can earn from
+    the payment volume they already create, because the merchant account (with
+    Kadima Payments) is opened in the manager's own company's name and rent
+    settles directly to them. Also covers tenant portal and mobile app,
+    leasing, maintenance, reporting and accounting. Replaces the manager's
+    current system (CSV import of properties, units and tenants).
+  pricing: "$1 per unit per month, $100 monthly minimum. No setup fees. Payment processing is priced on the manager's merchant account."
+  key_benefits:
+    - "Payment earnings: qualifying rent volume can generate revenue for the management company, shown on an Earnings page (illustrative, never guaranteed)"
+    - "You hold the merchant account and rent settles straight to your bank; DoorStax never holds or pools funds"
+    - "One append-only ledger, reconciled to processor settlement every night; owner statements and payouts come from the same ledger"
+  objection_responses:
+    "we already use AppFolio / Buildium / Rent Manager / Yardi": "Understood. Most people I talk to do. The question I'd ask is who earns on the rent payments today. Migration starts from a CSV export, and you can try it free for 14 days with your own portfolio imported before deciding anything."
+    "not sure the payment earnings are real": "Reasonable to be skeptical. They depend on your volume, your payment mix and your merchant account terms, so I won't promise a number. The Earnings page shows actuals once you're live; before that I can walk through an illustration for your door count and be clear it's an illustration."
+    "switching is too much work": "It is a real project, which is why the 14-day trial starts with importing your properties, units and tenants from a CSV so you can judge it on your own data first. No card, no contract."
+    "too small": "$1 a unit with a $100 minimum, so it makes the most sense from about 100 doors. Under that, it probably isn't a fit, and I'd rather say so."
+    "not interested": "No problem. Thanks for letting me know, I won't email again."
+  offer:
+    primary: "DoorStax software at $1 per unit per month ($100 minimum), plus payment earnings through the manager's own merchant account"
+    entry: "14-day free trial with your own portfolio imported. No card, no contract."
+    goal: "book_call"          # live walkthrough on a demo portfolio
+    booking_method: "calendar_link"
+    booking_url: ""            # TODO: your scheduling link
+    meeting_duration: "20 minutes"
+    meeting_owner: "<YOUR NAME>"
+
+icp:
+  industries:
+    - "Property management company"
+    - "Residential property management"
+    - "Real estate property manager"
+  company_size: "100+ doors under management (the $100 minimum is 100 units); sweet spot 150-2,000+"
+  titles:
+    - "Owner"
+    - "Principal"
+    - "Broker"
+    - "President"
+    - "Director of Property Management"
+    - "Director of Operations"
+    - "Operations Manager"
+    - "Portfolio Manager"
+  geography:
+    - "United States"
+  # Roles that mean a manager is growing or feeling operational strain.
+  hiring_signals:
+    - "Property Manager"
+    - "Portfolio Manager"
+    - "Leasing Agent"
+    - "Property Accountant"
+    - "Maintenance Coordinator"
+
+channels:
+  email:
+    enabled: true
+    provider: "gmail"        # gmail | microsoft | smtp
+    max_daily_sends: 20
+    require_approval: true
+    send_to_risky: false
+    max_bounce_rate: 0.05
+    warmup:
+      start_date: ""         # TODO: YYYY-MM-DD the day your warmup service went on
+      min_days: 14
+      start_sends: 5
+      daily_increase: 3
+    signature:
+      logo: ""
+  linkedin:
+    enabled: false
+
+usage:
+  max_daily_claude_percent: 60
+  heartbeat_interval_minutes: 15
+  quiet_hours:
+    start: "21:00"
+    end: "07:00"
+    timezone: "America/New_York"   # TODO your timezone
+
+compliance:
+  postal_address: ""         # TODO: CAN-SPAM requires a real postal address
+  opt_out_line: "Not interested? Just let me know and I won't email you again."
+  do_not_contact: []         # competitors and existing DoorStax customers go here
+
+writer:
+  sequence_length: 3
