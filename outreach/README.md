@@ -36,7 +36,7 @@ Then, for each workspace (`farritech`, `doorstax`):
    (CAN-SPAM requires one), booking link, warmup start date.
 2. **Add keys** in `<ws>/.env`: Gmail OAuth client, an address checker (Reoon has a free tier), and ideally
    `SERPER_API_KEY`. Without a checker, found addresses are never sent.
-3. **Connect the mailbox:** `./sb <ws> gmail`. Use a *separate sending domain* with warmup, a different mailbox
+3. **Connect the mailbox:** `./sb <ws> gmail auth`. Use a *separate sending domain* with warmup, a different mailbox
    per product, and never your main domain.
 4. **Signals:** `./sb <ws> signals --confirm free`.
 5. **Find businesses:** `./sb <ws> discover --providers`, then `--estimate`, then run it. The free OpenStreetMap
