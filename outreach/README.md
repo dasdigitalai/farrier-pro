@@ -30,6 +30,11 @@ cd outreach
 claude login        # once: Sellbird thinks through your Claude plan, no API key
 ```
 
+**Windows (Command Prompt or PowerShell):** use `setup.cmd` instead of `./setup.sh`, and `sb` instead of `./sb`,
+for example `sb farritech status`. They need Python 3.11+ and git on your PATH, and no WSL. Everything below
+works the same, with `sb` in place of `./sb`. The Windows scripts are untested on a real machine, so report any
+error text.
+
 Then, for each workspace (`farritech`, `doorstax`):
 
 1. **Fill the TODOs** in `<ws>/sellbird.local.yaml`: your name and sending address, timezone, postal address
