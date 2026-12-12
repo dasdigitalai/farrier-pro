@@ -137,9 +137,14 @@ match /farrierSecrets/{farrierId} {
 }
     match /invoices/{invoiceId} {
       allow read, write: if isSignedIn() && request.auth.uid == resource.data.farrierId;
-      allow create: if isSignedIn();
+      // Only for the farrier's own business (themselves or a team member). It was any
+      // signed-in user, so anyone could create an invoice under another farrier.
+      allow create: if isSignedIn() && (request.resource.data.farrierId == request.auth.uid
+        || isTeamOf(request.resource.data.farrierId));
+      // Customers (customer-portal.html) only read their invoices. They could also update
+      // them, any field, so a customer could mark their own invoice paid. Removed
+      // 2026-12-12: payments are recorded by the server (isServer below).
       allow read: if isSignedIn() && request.auth.token.email == resource.data.customerEmail;
-      allow update: if isSignedIn() && request.auth.token.email == resource.data.customerEmail;
       allow read, update, delete: if isTeamOf(resource.data.farrierId);
     }
     match /invoices/{invoiceId} {
