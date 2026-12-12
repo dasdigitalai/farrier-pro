@@ -260,6 +260,7 @@ export function getHorsesDue({ horses, appointments, invoices, customers }, { to
   for (const h of horses) {
     // Same as the app: gone-for-season, moved and deceased horses are never due.
     if (['away', 'moved', 'deceased'].includes(h.status)) continue;
+    if (custById.get(h.customerId)?.status === 'inactive') continue; // customer no longer served
     const name = norm(h.name);
     const forHorse = (byId, byName) => [...(byId.get(h.id) || []), ...(name ? (byName.get(name) || []).filter(r => sameCustomerDoc(h, r.doc)) : [])];
     const appts = forHorse(apptById, apptByName), invs = forHorse(invById, invByName);
