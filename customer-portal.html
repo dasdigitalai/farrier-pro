@@ -1695,7 +1695,7 @@
                         {invoice.items.map((item, idx) => (
                           <div key={idx} className="invoice-item">
                             <span>{item.description}{FarriPricing.itemHorseLabel(item) ? ` (${FarriPricing.itemHorseLabel(item)})` : ''}</span>
-                            <span>${parseFloat(item.amount || 0).toFixed(2)}</span>
+                            <span>{FarriPricing.money(Math.round(parseFloat(item.amount || 0) * 100))}</span>
                           </div>
                         ))}
                       </div>

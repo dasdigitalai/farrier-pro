@@ -642,6 +642,16 @@
     </div>
 
     <div id="custom-items-list"></div>
+
+    <div class="field" style="margin-top:12px;">
+      <label>Discount (optional, on the whole invoice)</label>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <input type="number" id="svc-discount-value" placeholder="0" min="0" step="0.01" inputmode="decimal" oninput="onDiscountInput()" style="flex:1; min-width:0;">
+        <button type="button" id="svc-discount-pct" onclick="setDiscountType('pct')" style="border-radius:8px; padding:10px 14px; font-weight:800; cursor:pointer;">%</button>
+        <button type="button" id="svc-discount-amt" onclick="setDiscountType('amt')" style="border-radius:8px; padding:10px 14px; font-weight:800; cursor:pointer;">$</button>
+      </div>
+      <div id="svc-discount-hint" style="font-size:0.82rem; color:var(--text-muted); margin-top:6px;"></div>
+    </div>
     <div style="margin-top:16px;"></div>
 
     <div class="field" style="background:#f0fdf4; border:2px solid #0F766E; border-radius:10px; padding:12px 14px;">
@@ -2816,6 +2826,8 @@ function startNewInvoice() {
   state.editingInvoice = null;
   document.getElementById('svc-header-title').textContent = 'Select Services';
   state.customItems = [];
+  state.discount = { type: 'pct', value: 0 };
+  renderDiscountControls();
   state.invoiceLines = [emptyInvoiceLine()];
   renderInvoiceLines();
   document.getElementById('svc-customer-name').textContent = state.customer.name;
@@ -2840,7 +2852,9 @@ function positionLabel(pos) { return pos === 'front' ? 'Front' : pos === 'rear' 
 function splitInvoiceItemsForEdit(items) {
   const lines = [];
   const customs = [];
+  let discount = { type: 'pct', value: 0 };
   (items || []).forEach(i => {
+    if (i.discount) { discount = { type: i.discount.type === 'amt' ? 'amt' : 'pct', value: Number(i.discount.value) || 0 }; return; }
     if (i.serviceId) {
       // Consecutive items for the same horse go back on one card.
       const position = INVOICE_POSITIONS.includes(i.position) ? i.position : '';
@@ -2855,7 +2869,7 @@ function splitInvoiceItemsForEdit(items) {
     }
   });
   if (!lines.length) lines.push(emptyInvoiceLine());
-  return { lines, customs };
+  return { lines, customs, discount };
 }
 
 // Re-opens the services screen pre-filled from an already-created invoice so its
@@ -2886,7 +2900,9 @@ function startEditInvoice(inv) {
       .catch(() => {});
   }
 
-  const { lines, customs } = splitInvoiceItemsForEdit(inv.items);
+  const { lines, customs, discount } = splitInvoiceItemsForEdit(inv.items);
+  state.discount = discount;
+  renderDiscountControls();
   state.invoiceLines = lines;
   state.customItems = customs;
   renderInvoiceLines();
@@ -3157,8 +3173,12 @@ function addHorseFromAppointment() {
 function updateServiceTotal() {
   const lineTotal = (state.invoiceLines || []).reduce((s, l) => s + lineServicesTotal(l), 0);
   const customTotal = state.customItems.reduce((s,ci) => s + ci.price, 0);
-  const total = lineTotal + customTotal;
+  const subtotal = lineTotal + customTotal;
+  const off = invoiceDiscountAmount(subtotal);
+  const total = Math.round((subtotal - off) * 100) / 100;
   document.getElementById('svc-total').textContent = '$' + total.toFixed(2);
+  const hint = document.getElementById('svc-discount-hint');
+  if (hint) hint.textContent = off > 0 ? `Subtotal ${FarriPricing.money(Math.round(subtotal * 100))} − discount ${FarriPricing.money(Math.round(off * 100))}` : '';
   const btn = document.getElementById('svc-continue-btn');
   const selectedCount = (state.invoiceLines || []).reduce((n, l) => n + l.services.length, 0) + state.customItems.length;
   btn.disabled = selectedCount === 0;
@@ -3216,12 +3236,61 @@ function buildInvoiceItems() {
     horseName: '',
     serviceId: '',
   }));
-  return [...horseItems, ...customLineItems];
+  const items = [...horseItems, ...customLineItems];
+  // The discount is its own negative line, so every total (invoice, pay link, reports)
+  // that adds up item amounts already includes it.
+  const subtotal = items.reduce((t, i) => t + (Number(i.amount) || 0), 0);
+  const off = invoiceDiscountAmount(subtotal);
+  if (off > 0) {
+    const d = state.discount;
+    items.push({
+      description: d.type === 'pct' ? `Discount (${d.value}%)` : 'Discount',
+      amount: -off,
+      horseId: '', horseName: '', serviceId: '',
+      discount: { type: d.type, value: d.value },
+    });
+  }
+  return items;
+}
+
+// ── INVOICE DISCOUNT ── a % or $ off the whole invoice, never more than its subtotal.
+function invoiceDiscountAmount(subtotal) {
+  const d = state.discount;
+  const v = Number(d?.value) || 0;
+  if (v <= 0 || subtotal <= 0) return 0;
+  const off = d.type === 'amt' ? v : subtotal * Math.min(v, 100) / 100;
+  return Math.round(Math.min(off, subtotal) * 100) / 100;
+}
+
+function renderDiscountControls() {
+  const d = state.discount || { type: 'pct', value: 0 };
+  const input = document.getElementById('svc-discount-value');
+  if (input) input.value = d.value ? d.value : '';
+  ['pct', 'amt'].forEach(t => {
+    const b = document.getElementById(`svc-discount-${t}`);
+    if (!b) return;
+    const on = d.type === t;
+    b.style.border = `2px solid ${on ? 'var(--blue)' : 'var(--border)'}`;
+    b.style.background = on ? '#EBF4FF' : 'var(--surface)';
+    b.style.color = on ? 'var(--blue)' : 'var(--text-muted)';
+  });
+}
+
+function setDiscountType(type) {
+  state.discount = { ...(state.discount || { value: 0 }), type };
+  renderDiscountControls();
+  updateServiceTotal();
+}
+
+function onDiscountInput() {
+  const v = parseFloat(document.getElementById('svc-discount-value').value);
+  state.discount = { ...(state.discount || { type: 'pct' }), value: v > 0 ? v : 0 };
+  updateServiceTotal();
 }
 
 function continueToInvoiceReview() {
   const allItems = buildInvoiceItems();
-  const total = allItems.reduce((s,i) => s + i.amount, 0);
+  const total = Math.round(allItems.reduce((s,i) => s + i.amount, 0) * 100) / 100; // to the cent (a % discount can leave float dust)
 
   document.getElementById('review-customer-name').textContent = state.customer.name;
   document.getElementById('review-customer-farm').textContent = state.customer.farmName || '';
@@ -3230,7 +3299,7 @@ function continueToInvoiceReview() {
     ${g.items.map(i => `
     <div class="info-row">
       <div class="info-row-label"${g.label ? ' style="padding-left:12px;"' : ''}>${escapeHtml(i.description)}</div>
-      <div class="info-row-value">$${i.amount.toFixed(2)}</div>
+      <div class="info-row-value">${FarriPricing.money(Math.round(i.amount * 100))}</div>
     </div>`).join('')}
     ${g.label ? `<div class="info-row"><div class="info-row-label" style="padding-left:12px; font-weight:700;">${escapeHtml(g.label)} total</div><div class="info-row-value" style="font-weight:700;">$${g.subtotal.toFixed(2)}</div></div>` : ''}
   `).join('');
@@ -3841,7 +3910,7 @@ async function createInvoice() {
   const c = state.customer;
   const { phone, email } = getReviewContact();
   const allItems = buildInvoiceItems();
-  const total = allItems.reduce((s,i) => s + i.amount, 0);
+  const total = Math.round(allItems.reduce((s,i) => s + i.amount, 0) * 100) / 100; // to the cent (a % discount can leave float dust)
 
   if (state.editingInvoice) {
     return await updateExistingInvoice(state.editingInvoice, allItems, total);
@@ -5366,7 +5435,7 @@ function buildInvoiceEmail(inv, bizName, firstName, payUrl) {
   const td = 'padding:6px 8px;font-size:14px;color:#374151;';
   const items = FarriPricing.groupItemsByHorse(inv.items || []).map(g =>
     (g.label ? `<tr><td colspan="2" style="${td}font-weight:700;padding-top:10px;">${escapeHtml(g.label)}</td></tr>` : '')
-    + g.items.map(i => `<tr><td style="${td}${g.label ? 'padding-left:20px;' : ''}">${escapeHtml(i.description||i.name||'')}</td><td style="${td}text-align:right;">$${(i.amount||i.price||0).toFixed(2)}</td></tr>`).join('')
+    + g.items.map(i => `<tr><td style="${td}${g.label ? 'padding-left:20px;' : ''}">${escapeHtml(i.description||i.name||'')}</td><td style="${td}text-align:right;">${FarriPricing.money(Math.round((i.amount||i.price||0) * 100))}</td></tr>`).join('')
     + (g.label ? `<tr><td style="${td}padding-left:20px;font-weight:700;">${escapeHtml(g.label)} total</td><td style="${td}text-align:right;font-weight:700;">$${g.subtotal.toFixed(2)}</td></tr>` : '')
   ).join('');
   return `<!DOCTYPE html><html><head><meta charset="utf-8"></head>
