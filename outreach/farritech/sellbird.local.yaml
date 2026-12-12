@@ -1,0 +1,89 @@
+# Sellbird workspace: FarriTech (selling to farriers).
+# Replace every <PLACEHOLDER>. Nothing sends until you approve it (require_approval).
+
+persona:
+  name: "<YOUR NAME>"
+  company: "FarriTech"
+  role: "Founder"
+  email: "<you@your-sending-domain>"
+  linkedin: ""               # optional profile URL; unused while linkedin is disabled
+  tone: "plain, friendly, practical; talks like someone who knows the trade, not like software marketing"
+
+product:
+  name: "FarriTech"
+  description: >-
+    All-in-one business app for farriers: online booking by QR code or link,
+    Google Calendar sync and route sheets, horse and owner history, invoices
+    and card or cash payments with receipts by text or email, mileage log,
+    supply shopping list, and an Ask FarriTech assistant that answers questions
+    like "who owes me money this week?" from the farrier's own records.
+    Works on a phone, in the truck.
+  pricing: "$59.99/month or $599/year, with a free trial and no card to start"  # TODO confirm trial length (plan doc says 30 days)
+  key_benefits:
+    - "Clients book themselves from a QR code or link, so fewer calls and texts while you're under a horse"
+    - "Invoice and get paid from your phone before you leave the barn: card, cash, check, Zelle, with a receipt sent by text or email"
+    - "Know who owes you, who is due for a reset, and what route to drive, without a notebook"
+  objection_responses:
+    "too expensive": "Fair. Most farriers tell me one invoice they stopped chasing covers the month. The trial is free with no card, so you can see whether it pays for itself before you spend anything."
+    "already use a spreadsheet or notebook": "That works until it doesn't. Keep it for now. If you'd like, import your client list and try one week of booking and invoicing alongside it."
+    "already use another app": "Makes sense. What's the one thing you wish it did better? I'd rather know than pitch you."
+    "not tech savvy": "It's built for use in the truck on a phone. If you can text a client, you can send an invoice. I'm happy to walk you through the first one."
+    "not interested": "No problem at all. Thanks for the reply, I won't email again."
+  offer:
+    primary: "FarriTech subscription, $59.99/month or $599/year"
+    entry: "Free trial, no card"
+    goal: "start_trial"
+    booking_method: "calendar_link"
+    booking_url: ""           # TODO: your scheduling link, if you want calls
+    meeting_duration: "15 minutes"
+    meeting_owner: "<YOUR NAME>"
+
+icp:
+  industries:
+    - "Farrier"
+    - "Horseshoeing"
+    - "Equine hoof care"
+  company_size: "1-5 people (owner-operators and small crews)"
+  titles:
+    - "Owner"
+    - "Farrier"
+    - "Certified Farrier"
+    - "Master Farrier"
+  geography:
+    - "United States"
+  hiring_signals: []
+
+channels:
+  email:
+    enabled: true
+    provider: "gmail"        # gmail | microsoft | smtp
+    max_daily_sends: 20      # raise slowly once warmup is done
+    require_approval: true
+    send_to_risky: false
+    max_bounce_rate: 0.05
+    warmup:
+      start_date: ""         # TODO: YYYY-MM-DD the day your warmup service went on
+      min_days: 14
+      start_sends: 5
+      daily_increase: 3
+    signature:
+      logo: ""               # plain text lands better while the domain is new
+  linkedin:
+    enabled: false
+
+usage:
+  max_daily_claude_percent: 60
+  heartbeat_interval_minutes: 15
+  quiet_hours:
+    start: "21:00"
+    end: "07:00"
+    timezone: "America/New_York"   # TODO your timezone
+
+compliance:
+  # CAN-SPAM requires a real postal address you receive mail at.
+  postal_address: ""         # TODO: street, PO box or virtual mailbox
+  opt_out_line: "Not interested? Just let me know and I won't email you again."
+  do_not_contact: []         # existing FarriTech customers' addresses/domains go here
+
+writer:
+  sequence_length: 3

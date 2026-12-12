@@ -16,7 +16,7 @@
 const PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'farrier-pro';
 const BASE_URL   = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
 const RESEND_KEY = process.env.RESEND_API_KEY;
-const FROM       = 'FarriTech Stats <welcome@contact.dasdigitalai.com>';
+const FROM       = 'FarriTech Stats <noreply@farritech.com>';
 const TO         = process.env.STATS_EMAIL_TO || 'david@dasdigitalai.com';
 
 // ─── FIRESTORE HELPERS ───────────────────────────────────────────────────────
@@ -79,7 +79,8 @@ async function queryByDateRange(collection, field, startISO, endISO, apiKey) {
 
 // Count all docs in a collection (no filter) — used for totals
 async function countAll(collection, apiKey) {
-  const docs = await runQuery({ from: [{ collectionId: collection }] }, apiKey);
+  // Names only: a profile can carry a logo, and counting shouldn't download every farrier's.
+  const docs = await runQuery({ from: [{ collectionId: collection }], select: { fields: [{ fieldPath: '__name__' }] } }, apiKey);
   return docs.length;
 }
 

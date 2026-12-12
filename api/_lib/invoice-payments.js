@@ -73,7 +73,7 @@ export async function applyPayment(invoiceId, {
     };
 
     if (inv.status === 'paid' || inv.status === 'cancelled') {
-      if (source !== 'stripe' && source !== 'ipospays') throw new PaymentError(inv.status === 'paid' ? 'This invoice is already paid.' : 'This invoice is cancelled.', 409);
+      if (!['stripe', 'ipospays', 'kadima'].includes(source)) throw new PaymentError(inv.status === 'paid' ? 'This invoice is already paid.' : 'This invoice is cancelled.', 409);
       // The processor already has the money (e.g. the customer paid online at the same moment the
       // farrier recorded cash). Keep a record so the farrier can refund it.
       tx.create(`invoices/${invoiceId}/payments/${paymentId}`, { ...paymentDoc, creditCents: 0, unapplied: true });
@@ -96,6 +96,8 @@ export async function applyPayment(invoiceId, {
       date: when.toISOString(),
       paymentId,
       ...(paymentIntentId ? { transactionId: paymentIntentId } : {}),
+      // The card network's approval (auth) code, printed on the invoice.
+      ...(processorDetails?.approvalCode ? { approvalCode: processorDetails.approvalCode } : {}),
     }];
     const paidCents = payments.reduce((s, p) => s + P.toCents(p.amount), 0);
 
@@ -131,6 +133,42 @@ export async function closeOnlinePayment(stripe, invoice) {
   }
   if (invoice.paymentLinkId) await stripe.paymentLinks.update(invoice.paymentLinkId, { active: false }).catch(() => {});
   return session;
+}
+
+// Before Stripe is disconnected: closes every Checkout Session the farrier's customers could
+// still pay, and records any that a customer has just paid. Once the key is gone a payment on
+// one could never be recorded or refunded here. Throws PaymentError naming the invoices it
+// couldn't check, so the caller can keep Stripe connected. A key Stripe no longer accepts
+// can't close anything, so that doesn't block.
+export async function closeStripeCheckouts(stripe, farrierId) {
+  const open = (await queryIn('invoices', 'farrierId', [farrierId]))
+    .filter(inv => inv.checkoutSessionId && inv.status !== 'paid' && inv.status !== 'cancelled');
+  const failed = [];
+  let closed = 0, paid = 0;
+  const closeOne = async (inv) => {
+    let session;
+    try {
+      session = await stripe.checkout.sessions.retrieve(inv.checkoutSessionId);
+      if (session.status === 'open') {
+        try { await stripe.checkout.sessions.expire(session.id); closed++; return; }
+        // Can't expire a session that was paid a moment ago — look once more.
+        catch (e) { session = await stripe.checkout.sessions.retrieve(session.id); }
+      }
+      if (session.status === 'complete' && session.payment_status === 'paid') {
+        await recordCheckoutSession(stripe, farrierId, session);
+        paid++;
+      }
+    } catch (e) {
+      if (e.type === 'StripeAuthenticationError' || e.code === 'resource_missing') return;
+      console.error('Stripe disconnect: could not close checkout', inv.id, e.message);
+      failed.push(inv.invoiceNumber || inv.id);
+    }
+  };
+  for (let i = 0; i < open.length; i += 5) await Promise.all(open.slice(i, i + 5).map(closeOne));
+  if (failed.length) {
+    throw new PaymentError(`Stripe is still connected: couldn’t close the payment page for invoice${failed.length > 1 ? 's' : ''} #${failed.join(', #')}. Try again in a minute.`, 502);
+  }
+  return { closed, paid };
 }
 
 // Creates a Checkout Session for what's still owed on the invoice (card price unless
@@ -257,6 +295,22 @@ export async function removeWebhook(stripe, farrierId) {
 
 // Texts and/or emails the customer the (unchanged) pay link with the new amount.
 // Deliberately says nothing about a removed or added card price.
+// Texts the customer that their card payment was received, with a link to their receipt
+// (/pay/{invoiceId} shows the paid invoice). Never throws: a failed text mustn't fail a payment.
+export async function sendPaymentReceivedSms({ to, name, amountCents, invoiceNumber, invoiceId }) {
+  if (!to) return;
+  try {
+    const { idToken } = await serverAuth();
+    const first = String(name || '').trim().split(/\s+/)[0] || 'there';
+    const receipt = invoiceId ? ` View your receipt: ${payUrlFor(invoiceId)}` : '';
+    await fetch(`${APP_URL}/api/send-sms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+      body: JSON.stringify({ to, body: `Hi ${first}, your payment of ${P.money(amountCents)} for invoice #${invoiceNumber || ''} has been received.${receipt} Thank you! Reply STOP to opt out.` }),
+    });
+  } catch (e) { console.warn('Confirmation SMS error:', e.message); }
+}
+
 export async function sendUpdatedPayLink(invoice, invoiceId, amountCents) {
   const farrier = await getDoc(`farriers/${invoice.farrierId}`).catch(() => null);
   const biz = farrier?.businessName || 'Your Farrier';
@@ -272,7 +326,7 @@ export async function sendUpdatedPayLink(invoice, invoiceId, amountCents) {
     const r = await fetch(`${APP_URL}/api/send-sms`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-      body: JSON.stringify({ to: invoice.customerPhone, body: `Hi ${name}, here is your updated payment link for Invoice #${number} from ${biz}: ${amount}. Pay here: ${url}${altPaySms} Reply STOP to opt out.` }),
+      body: JSON.stringify({ to: invoice.customerPhone, body: `Hi ${name}, here is your updated payment link for Invoice #${number} from ${biz}: ${amount}.${P.itemsSmsText(invoice)} Pay here: ${url}${altPaySms} Reply STOP to opt out.` }),
     }).catch(() => null);
     if (r?.ok) sent.push('text');
   }
@@ -280,12 +334,11 @@ export async function sendUpdatedPayLink(invoice, invoiceId, amountCents) {
     const html = `<!DOCTYPE html><html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#333;max-width:560px;margin:0 auto;padding:20px;">
   <p>Hi ${escapeHtml(name)},</p>
   <p>Here is your updated payment link for Invoice #${escapeHtml(number)} from <strong>${escapeHtml(biz)}</strong>: <strong>${amount}</strong>.</p>
-  <p style="text-align:center;margin:28px 0;"><a href="${url}" style="background:#059669;color:#fff;padding:14px 32px;text-decoration:none;border-radius:8px;font-weight:700;display:inline-block;">Pay ${amount}</a></p>
-  ${P.altPayHtml(farrier, invoice)}
+  ${P.payOptionsHtml(farrier, invoice, url)}
   <p style="color:#9ca3af;font-size:12px;">Powered by FarriTech</p>
 </body></html>`;
     const r = await fetch(`${APP_URL}/api/send-email`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
       body: JSON.stringify({ to: invoice.customerEmail, subject: `Updated payment link for Invoice #${number}`, html }),
     }).catch(() => null);
     if (r?.ok) sent.push('email');
