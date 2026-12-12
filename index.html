@@ -5279,7 +5279,7 @@ function FarrierDashboard({ user, userProfile, setUserProfile, farrierId, isSupp
         const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         const end = new Date(today.getTime() + weeks * 7 * 86400e3);
         // Gone-for-season and archived horses (moved, deceased) have no due date and aren't listed.
-        const all = horses.filter(h => window.FarriHorseHistory.statusOf(h) === 'active').map(h => ({ h, hist: window.FarriHorseHistory.build(h, appointments, invoices) }));
+        const all = horses.filter(h => window.FarriHorseHistory.statusOf(h) === 'active' && customersById[h.customerId]?.status !== 'inactive').map(h => ({ h, hist: window.FarriHorseHistory.build(h, appointments, invoices) }));
         const isDue = x => x.hist.nextService && x.hist.nextService.date < end;
         const byFarm = {};
         all.forEach(x => {

@@ -595,6 +595,8 @@
       <div id="cust-horses-list"></div>
     </div>
 
+    <button class="btn-secondary" id="cust-status-btn" onclick="toggleCustomerInactive()" style="margin:8px 0 12px;">🚫 Mark Customer Inactive</button>
+
     <!-- Recent appointments -->
     <div id="cust-appts-section" style="display:none;">
       <div class="section-label">📋 Recent Appointments</div>
@@ -789,6 +791,7 @@
       <div style="font-size:2.8rem; font-weight:800; color:var(--blue); margin:12px 0 4px;" id="pay-amount"></div>
       <div style="font-size:0.9rem; color:var(--text-muted); margin-bottom:12px;" id="pay-dual-price"></div>
       <button id="pay-edit-invoice-btn" onclick="startEditInvoice(state.currentInvoice)" style="background:none; border:2px solid var(--border); border-radius:8px; padding:8px 16px; font-weight:700; font-size:0.85rem; color:var(--text-muted); cursor:pointer;">✏️ Edit Invoice</button>
+      <button id="pay-void-invoice-btn" onclick="voidInvoice(state.currentInvoice)" style="display:none; background:none; border:2px solid #fecaca; border-radius:8px; padding:8px 16px; font-weight:700; font-size:0.85rem; color:#dc2626; cursor:pointer;">🚫 Void Invoice</button>
     </div>
 
     <div id="pay-resend-section">
@@ -2102,7 +2105,7 @@ async function filterCustomers(q) {
         (c.phone||'').replace(/\D/g,'').includes(term.replace(/\D/g,'')) ||
         (c.notes||'').toLowerCase().includes(term)
       )
-    : state.customers;
+    : state.customers.filter(c => !isCustomerInactive(c)); // inactive ones show when searched for
 
   const el = document.getElementById('search-results');
   const countEl = document.getElementById('customer-count');
@@ -2115,12 +2118,13 @@ async function filterCustomers(q) {
     <div class="customer-row" data-cid="${c.id}">
       <div class="avatar">${(c.name||'?')[0].toUpperCase()}</div>
       <div>
-        <div class="customer-row-name">${c.name}</div>
+        <div class="customer-row-name">${c.name}${isCustomerInactive(c) ? ' <span class="badge badge-muted">Inactive</span>' : ''}</div>
         <div class="customer-row-sub">${[c.farmName, c.phone && fmtPhoneDisplay(c.phone)].filter(Boolean).join(' · ') || 'No contact info'}</div>
       </div>
       <div class="customer-row-arrow">›</div>
     </div>
-  `).join('');
+  `).join('') + (!term && state.customers.some(isCustomerInactive)
+    ? `<div style="font-size:0.8rem; color:var(--text-muted); text-align:center; margin:12px 0;">${state.customers.filter(isCustomerInactive).length} inactive customer(s) hidden — search by name to find them.</div>` : '');
 
   // Event delegation — touchend for instant response on iPad, click as fallback
   el.onclick = (e) => {
@@ -2157,6 +2161,26 @@ function goToHorseSearch() {
   const input = document.getElementById('horse-search-input');
   if (input) input.value = '';
   filterHorses('');
+}
+
+// ── INACTIVE CUSTOMERS ──
+// A customer you no longer serve (fired, moved on). Kept with all their history, but
+// hidden from Find Customer until searched for, and their horses aren't counted as due.
+function isCustomerInactive(c) { return c?.status === 'inactive'; }
+
+function toggleCustomerInactive() {
+  const c = state.customer;
+  if (!c?.id) return;
+  const making = !isCustomerInactive(c);
+  if (making && !confirm(`Mark ${c.name} inactive? Their horses stop showing as due and they're hidden from Find Customer (search their name to find them). Invoices and history stay.`)) return;
+  performWrite(() => db.collection('customers').doc(c.id).update(making
+    ? { status: 'inactive', inactiveAt: firebase.firestore.FieldValue.serverTimestamp() }
+    : { status: firebase.firestore.FieldValue.delete(), inactiveAt: firebase.firestore.FieldValue.delete() }));
+  const fields = making ? { status: 'inactive' } : { status: '' };
+  Object.assign(c, fields);
+  (state.customers || []).forEach(x => { if (x.id === c.id) Object.assign(x, fields); });
+  showToast(making ? `${c.name} marked inactive.` : `${c.name} is active again.`, 'success');
+  loadCustomerDetail(c);
 }
 
 // A horse's owner, from its customerId when the horse doc has no customerName saved.
@@ -2260,8 +2284,9 @@ function renderUpcoming(weeks) {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const end = new Date(today.getTime() + weeks * 7 * 86400e3);
   const isDue = x => x.hist.nextService && x.hist.nextService.date < end;
-  const activeData = _upcomingData.filter(x => x.hist.status === 'active');
-  const awayData = _upcomingData.filter(x => x.hist.status === 'away')
+  const ownerInactive = x => isCustomerInactive((state.customers || []).find(c => c.id === x.h.customerId));
+  const activeData = _upcomingData.filter(x => x.hist.status === 'active' && !ownerInactive(x));
+  const awayData = _upcomingData.filter(x => x.hist.status === 'away' && !ownerInactive(x))
     .sort((a, b) => (b.hist.backDue - a.hist.backDue) || ((a.hist.expectedBack || Infinity) - (b.hist.expectedBack || Infinity)));
   // Gone for season: listed at the foot, "back now?" once their expected month arrives.
   const awayHtml = awayData.length ? `
@@ -2438,7 +2463,7 @@ function renderTransferList(id) {
   const h = findHorseById(id);
   const q = (document.getElementById('transfer-search')?.value || '').trim().toLowerCase();
   const list = (state.customers || [])
-    .filter(c => c.id !== h?.customerId)
+    .filter(c => c.id !== h?.customerId && !isCustomerInactive(c))
     .filter(c => !q || (c.name || '').toLowerCase().includes(q) || (c.farmName || '').toLowerCase().includes(q))
     .slice(0, 50);
   document.getElementById('transfer-list').innerHTML = list.length ? list.map(c => `
@@ -2556,6 +2581,7 @@ async function loadOpenInvoices(status = 'outstanding') {
     // Sorted here rather than with orderBy so the query needs no composite index
     // (same approach as the customer screen's invoice query).
     const invs = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .filter(i => status === 'paid' || (Number(i.total) || 0) > 0) // older $0 invoices aren't owed anything
       .sort((a,b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
     if (status === 'paid') state.paidInvoices = Object.fromEntries(invs.map(i => [i.id, i]));
     if (!invs.length) {
@@ -2652,13 +2678,15 @@ async function loadCustomerDetail(c) {
   document.getElementById('repeat-section').style.display = 'none';
   document.getElementById('cust-horses-list').innerHTML = '';
   state.customerHorses = [];
+  const csb = document.getElementById('cust-status-btn');
+  if (csb) csb.textContent = isCustomerInactive(c) ? '✅ Reactivate Customer' : '🚫 Mark Customer Inactive';
 
   // Hero
   document.getElementById('customer-hero').innerHTML = `
     <div style="display:flex; align-items:center; gap:14px; margin-bottom:12px;">
       <div style="width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,0.25);display:flex;align-items:center;justify-content:center;font-size:1.4rem;font-weight:800;">${(c.name||'?')[0].toUpperCase()}</div>
       <div>
-        <div class="customer-hero-name">${c.name}</div>
+        <div class="customer-hero-name">${c.name}${isCustomerInactive(c) ? ' <span class="badge badge-muted" style="vertical-align:middle;">Inactive</span>' : ''}</div>
         ${c.farmName ? `<div class="customer-hero-farm">${c.farmName}</div>` : ''}
       </div>
     </div>
@@ -2729,7 +2757,7 @@ async function loadCustomerDetail(c) {
       .get();
     const invs = iSnap.docs.map(d => ({ id: d.id, ...d.data() }))
       .sort((a,b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
-    const open = invs.filter(i => i.status === 'outstanding' || i.status === 'partial');
+    const open = invs.filter(i => (i.status === 'outstanding' || i.status === 'partial') && (Number(i.total) || 0) > 0);
     const all = invs;
 
     if (open.length) {
@@ -3754,6 +3782,8 @@ async function updateExistingInvoice(inv, allItems, total) {
     milesDriven: miles,
     notes,
     updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    // Edited down to $0 with nothing paid: settled, same as a new $0 invoice.
+    ...(total <= 0 && !(inv.paidAmount > 0) ? { status: 'paid', noCharge: true, paidAt: firebase.firestore.FieldValue.serverTimestamp() } : {}),
   };
 
   let paymentUrl = inv.paymentUrl || '';
@@ -3794,7 +3824,7 @@ async function updateExistingInvoice(inv, allItems, total) {
     }));
   });
 
-  return { id: inv.id, invoiceNumber: inv.invoiceNumber, total, paymentUrl, status: 'outstanding', cardPriceRate: inv.cardPriceRate, cardFeeWaived: inv.cardFeeWaived, payments: inv.payments, paidAmount: inv.paidAmount, items: allItems, customerName: c.name, customerFarmName: c.farmName||'', customerPhone: phone, customerEmail: email, milesDriven: miles, notes };
+  return { id: inv.id, invoiceNumber: inv.invoiceNumber, total, paymentUrl, status: updates.status || 'outstanding', cardPriceRate: inv.cardPriceRate, cardFeeWaived: inv.cardFeeWaived, payments: inv.payments, paidAmount: inv.paidAmount, items: allItems, customerName: c.name, customerFarmName: c.farmName||'', customerPhone: phone, customerEmail: email, milesDriven: miles, notes };
 }
 
 // Reads the (editable) Mobile Number / Email fields on the invoice review screen —
@@ -3835,7 +3865,9 @@ async function createInvoice() {
     items: allItems,
     total,
     invoiceNumber,
-    status: 'outstanding',
+    // Nothing to collect on a $0 invoice, so it's settled the moment it's saved —
+    // otherwise it sat in Open invoices as "unpaid" forever.
+    ...(total > 0 ? { status: 'outstanding' } : { status: 'paid', noCharge: true, paidAt: firebase.firestore.FieldValue.serverTimestamp() }),
     cardPriceRate: FarriPricing.farrierCardPriceRate(state.userProfile),
     milesDriven: parseInt(document.getElementById('svc-miles')?.value) || 0,
     notes: document.getElementById('svc-notes')?.value.trim() || '',
@@ -3914,7 +3946,7 @@ async function createInvoice() {
     showToast('No card processor connected (Stripe, iPOSpays or Kadima) — no payment link', 'error');
   }
 
-  return { id: docRef.id, invoiceNumber, total, paymentUrl, status: 'outstanding', cardPriceRate: FarriPricing.farrierCardPriceRate(state.userProfile), items: allItems, customerName: c.name, customerFarmName: c.farmName||'', customerPhone: phone, customerEmail: email, milesDriven: miles, notes: document.getElementById('svc-notes')?.value.trim() || '' };
+  return { id: docRef.id, invoiceNumber, total, paymentUrl, status: total > 0 ? 'outstanding' : 'paid', cardPriceRate: FarriPricing.farrierCardPriceRate(state.userProfile), items: allItems, customerName: c.name, customerFarmName: c.farmName||'', customerPhone: phone, customerEmail: email, milesDriven: miles, notes: document.getElementById('svc-notes')?.value.trim() || '' };
 }
 
 async function saveInvoiceOnly() {
@@ -5580,6 +5612,26 @@ async function confirmRefund() {
   }
 }
 
+// Void: for an invoice made by mistake (e.g. saved while showing a customer). Only when
+// nothing has been paid on it; it's kept as "cancelled" (same as the desktop app's
+// Cancel), and its pay link then tells the customer it was cancelled.
+function canVoidInvoice(inv) {
+  return inv?.status === 'outstanding' && !(Number(inv.paidAmount) > 0) && !(inv.payments || []).length;
+}
+
+function voidInvoice(inv) {
+  if (!canVoidInvoice(inv)) return;
+  if (!confirm(`Void invoice #${inv.invoiceNumber || ''} for ${FarriPricing.money(Math.round((Number(inv.total) || 0) * 100))}? It will no longer show as owed, and its pay link will say it was cancelled.`)) return;
+  performWrite(() => db.collection('invoices').doc(inv.id).update({
+    status: 'cancelled',
+    cancelledAt: firebase.firestore.FieldValue.serverTimestamp(),
+    cancelledBy: state.user?.uid || '',
+  }));
+  inv.status = 'cancelled';
+  showToast(`Invoice #${inv.invoiceNumber || ''} voided.`, 'success');
+  goBack();
+}
+
 // ── PAYMENT ──
 function openInvoicePayment(inv) {
   state.currentInvoice = inv;
@@ -5590,6 +5642,7 @@ function openInvoicePayment(inv) {
   document.getElementById('pay-amount').textContent = FarriPricing.money(prices.cash);
   document.getElementById('pay-dual-price').textContent = prices.card !== null ? FarriPricing.dualPriceText(inv) : '';
   document.getElementById('pay-edit-invoice-btn').style.display = inv.status === 'outstanding' ? 'inline-block' : 'none';
+  document.getElementById('pay-void-invoice-btn').style.display = canVoidInvoice(inv) ? 'inline-block' : 'none';
   document.getElementById('pay-resend-section').style.display = inv.status === 'paid' ? 'none' : 'block';
   closeResend();
   document.getElementById('check-fields').style.display = 'none';
@@ -6091,7 +6144,7 @@ async function deleteCustomer() {
     return;
   }
   const history = [horses && plural(horses, 'horse'), invs.length && plural(invs.length, 'invoice'), appts && plural(appts, 'appointment')].filter(Boolean);
-  const outstanding = invs.filter(i => i.status === 'outstanding').length;
+  const outstanding = invs.filter(i => i.status === 'outstanding' && (Number(i.total) || 0) > 0).length;
   const message = history.length
     ? `${c.name} has ${history.length > 1 ? history.slice(0, -1).join(', ') + ' and ' + history[history.length - 1] : history[0]}.\n\n`
       + 'Deleting removes the customer record only. Those horses, invoices and appointments stay in your account but will no longer be tied to a customer.\n\n'
