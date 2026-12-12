@@ -78,13 +78,21 @@ match /sponsorBanners/{bannerId} {
   allow delete: if false;
 }
 
+    // Business profiles. Writes were open to any signed-in user (customers in the portal
+    // included), so anyone could overwrite another farrier's settings. Now: the farrier,
+    // their team, the server and support staff. Read stays public (booking pages use it).
     match /farriers/{farrierId} {
       allow read: if true;
-      allow write: if isSignedIn();
+      allow create: if isSignedIn() && request.auth.uid == farrierId;
+      allow update: if isSignedIn() && (request.auth.uid == farrierId || isTeamOf(farrierId));
+      allow delete: if isSignedIn() && request.auth.uid == farrierId;
+      allow read, write: if isServer() || isSupportAdmin();
     }
 
+    // Sub-collections (e.g. shoppingList): same people, read and write.
     match /farriers/{farrierId}/{document=**} {
-      allow read, write: if isSignedIn();
+      allow read, write: if isSignedIn() && (request.auth.uid == farrierId || isTeamOf(farrierId));
+      allow read, write: if isServer() || isSupportAdmin();
     }
 
     match /appointments/{appointmentId} {
