@@ -6465,6 +6465,7 @@ function startNewAppointment() {
   // Initialize PAC widget (safe to call multiple times — it guards internally)
   _apptPac = null; // reset so it re-mounts fresh each time
   _apptPacTries = 0;
+  resetApptAddress(); // never start from the previous appointment's address
   document.getElementById('appt-address').style.display = '';
   // Clear old PAC widget from container
   const pac_c = document.getElementById('appt-address-pac-container');
@@ -6525,6 +6526,7 @@ function startEditAppointment(appt) {
   goTo('screen-new-appt');
   _apptPac = null;
   _apptPacTries = 0;
+  resetApptAddress();
   document.getElementById('appt-address').style.display = '';
   const pac_c = document.getElementById('appt-address-pac-container');
   if (pac_c) pac_c.innerHTML = '';
@@ -6991,6 +6993,15 @@ function seedCustAddressWidget(text, tries = 0) {
 // ── GOOGLE PLACES AUTOCOMPLETE FOR APPOINTMENT ADDRESS ──
 let _apptPac = null;
 let _apptPacTries = 0;
+let _apptAddrSeedRun = 0; // bumps on every reset, so a seed still retrying for an earlier form stops
+
+// The address is kept in the hidden #appt-address input, which this screen reuses from
+// one appointment to the next. Left as it was, a customer with no address on file got
+// the previous appointment's address (Sunnyland Lane on someone who isn't there).
+function resetApptAddress() {
+  _apptAddrSeedRun++;
+  document.getElementById('appt-address').value = '';
+}
 
 function initApptAddressPAC() {
   const container = document.getElementById('appt-address-pac-container');
@@ -7073,6 +7084,13 @@ function initApptAddressPAC() {
       }
     };
 
+    // What's saved follows what's shown: typing over or clearing the widget's text
+    // replaces the stored address until a suggestion is picked.
+    pac.addEventListener('input', () => {
+      const wi = pac.querySelector('input');
+      if (wi) document.getElementById('appt-address').value = wi.value.trim();
+    });
+
     pac.addEventListener('gmp-placeselect', handlePlaceSelect);
     pac.addEventListener('gmp-select', handlePlaceSelect);
   } catch (err) {
@@ -7084,14 +7102,15 @@ function initApptAddressPAC() {
 // The widget mounts asynchronously (it may still be downloading the Maps
 // script, which is lazy-loaded), so retry until it's actually there instead
 // of assuming one fixed delay is always long enough.
-function seedApptAddressWidget(fullAddress, tries = 0) {
+function seedApptAddressWidget(fullAddress, tries = 0, run = _apptAddrSeedRun) {
+  if (run !== _apptAddrSeedRun) return; // the form was opened again since
   document.getElementById('appt-address').value = fullAddress;
   if (_apptPac) {
     const widgetInput = _apptPac.querySelector('input');
     if (widgetInput) widgetInput.value = fullAddress;
     return;
   }
-  if (tries < 40) setTimeout(() => seedApptAddressWidget(fullAddress, tries + 1), 250);
+  if (tries < 40) setTimeout(() => seedApptAddressWidget(fullAddress, tries + 1, run), 250);
 }
 </script>
 <script>
