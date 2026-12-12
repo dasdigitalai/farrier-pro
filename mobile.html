@@ -73,6 +73,15 @@
 
   /* ── BIG BUTTONS (dashboard) — 2-col grid of compact tiles ── */
   .action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  /* Rearranging the main screen (long-press a button) */
+  @keyframes dash-wiggle { 0%,100% { transform: rotate(-1.2deg); } 50% { transform: rotate(1.2deg); } }
+  .big-btn.dash-off { display: none; }
+  .action-grid.editing .big-btn { position: relative; animation: dash-wiggle 0.28s ease-in-out infinite; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .action-grid.editing .big-btn:nth-child(2n) { animation-delay: -0.14s; }
+  .action-grid.editing .big-btn.dash-off { display: flex; opacity: 0.4; }
+  .action-grid.editing .big-btn.dash-dragging { animation: none; opacity: 0.85; transform: scale(1.06); box-shadow: 0 10px 24px rgba(0,0,0,0.18); z-index: 2; }
+  .dash-toggle { position: absolute; top: -6px; left: -6px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid white; color: white; font-weight: 900; font-size: 0.95rem; line-height: 18px; display: none; cursor: pointer; padding: 0; }
+  .action-grid.editing .dash-toggle { display: block; }
   .big-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: var(--surface); border: none; border-radius: var(--radius); padding: 16px 8px; box-shadow: var(--shadow); cursor: pointer; min-height: 96px; transition: transform 0.1s, box-shadow 0.1s; text-align: center; }
   .big-btn:active { transform: scale(0.98); box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
   .big-btn-icon { width: 46px; height: 46px; border-radius: 13px; background: var(--blue); display: flex; align-items: center; justify-content: center; font-size: 1.35rem; flex-shrink: 0; }
@@ -374,69 +383,76 @@
       </div>
     </div>
 
-    <div class="section-label">Actions</div>
-    <div class="action-grid">
-      <button class="big-btn" onclick="startNewCustomer()">
+    <div class="section-label" style="display:flex; align-items:center; justify-content:space-between;">
+      <span>Actions</span>
+      <span id="dash-edit-bar" style="display:none; gap:6px;">
+        <button onclick="resetDashLayout()" style="background:none; border:1.5px solid var(--border); color:var(--text-muted); border-radius:8px; padding:4px 10px; font-size:0.75rem; font-weight:700; cursor:pointer;">Reset</button>
+        <button onclick="endDashEdit()" style="background:var(--blue); color:white; border:none; border-radius:8px; padding:4px 14px; font-size:0.8rem; font-weight:800; cursor:pointer;">Done</button>
+      </span>
+    </div>
+    <div id="dash-edit-hint" style="display:none; font-size:0.78rem; color:var(--text-muted); margin:-4px 0 8px;">Drag to move. Tap – to hide a button, + to bring it back.</div>
+    <div class="action-grid" id="dash-grid">
+      <button class="big-btn" data-dash-key="new-customer" onclick="startNewCustomer()">
         <div class="big-btn-icon green">➕</div>
         <div class="big-btn-label">New Customer</div>
       </button>
-      <button class="big-btn" onclick="goTo('screen-search')">
+      <button class="big-btn" data-dash-key="find-customer" onclick="goTo('screen-search')">
         <div class="big-btn-icon">🔍</div>
         <div class="big-btn-label">Find Customer</div>
       </button>
-      <button class="big-btn" onclick="goToHorseSearch()">
+      <button class="big-btn" data-dash-key="find-horse" onclick="goToHorseSearch()">
         <div class="big-btn-icon" style="background:#92400E;">🐴</div>
         <div class="big-btn-label">Find Horse</div>
       </button>
-      <button class="big-btn" onclick="goTo('screen-appt-search'); loadApptSearch()">
+      <button class="big-btn" data-dash-key="find-appt" onclick="goTo('screen-appt-search'); loadApptSearch()">
         <div class="big-btn-icon" style="background:#7C3AED;">📅</div>
         <div class="big-btn-label">Find Appointment</div>
       </button>
-      <button class="big-btn" onclick="openCalendar()">
+      <button class="big-btn" data-dash-key="calendar" onclick="openCalendar()">
         <div class="big-btn-icon" style="background:#BE185D;">🗓️</div>
         <div class="big-btn-label">Calendar</div>
       </button>
-      <button class="big-btn" onclick="goTo('screen-invoices'); loadOpenInvoices()">
+      <button class="big-btn" data-dash-key="invoices" onclick="goTo('screen-invoices'); loadOpenInvoices()">
         <div class="big-btn-icon cyan">💰</div>
         <div class="big-btn-label">Invoices</div>
       </button>
-      <button class="big-btn" onclick="openUpcomingService()">
+      <button class="big-btn" data-dash-key="upcoming" onclick="openUpcomingService()">
         <div class="big-btn-icon" style="background:#15803D;">🔔</div>
         <div class="big-btn-label">Upcoming Service</div>
       </button>
-      <button class="big-btn" onclick="goTo('screen-inventory'); loadInventoryList();">
+      <button class="big-btn" data-dash-key="inventory" onclick="goTo('screen-inventory'); loadInventoryList();">
         <div class="big-btn-icon" style="background:#B45309;">📦</div>
         <div class="big-btn-label">Inventory</div>
       </button>
-      <button class="big-btn" onclick="openShoppingList()">
+      <button class="big-btn" data-dash-key="shopping-list" onclick="openShoppingList()">
         <div class="big-btn-icon" style="background:#0E7490;"><svg viewBox="0 0 32 32" width="31" height="31" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14c0-8 14-8 14 0"/><path d="M3.5 14h25"/><path d="M5.8 14l2.2 12.3c.1.7.7 1.2 1.4 1.2h13.2c.7 0 1.3-.5 1.4-1.2L26.2 14"/><path d="M12.5 18v6M16 18v6M19.5 18v6"/></svg></div>
         <div class="big-btn-label">Shopping List</div>
       </button>
-      <button class="big-btn" onclick="goTo('screen-services-catalog'); loadServicesCatalog();">
+      <button class="big-btn" data-dash-key="services" onclick="goTo('screen-services-catalog'); loadServicesCatalog();">
         <div class="big-btn-icon" style="background:#0369A1;">🧰</div>
         <div class="big-btn-label">Services</div>
       </button>
-      <button class="big-btn" id="home-business-btn" onclick="openBusinessDashboard()">
+      <button class="big-btn" data-dash-key="business" id="home-business-btn" onclick="openBusinessDashboard()">
         <div class="big-btn-icon" style="background:#1D4ED8;">📈</div>
         <div class="big-btn-label">Business Dashboard</div>
       </button>
-      <button class="big-btn" id="home-ask-btn" onclick="openAskFarriTech()">
+      <button class="big-btn" data-dash-key="ask" id="home-ask-btn" onclick="openAskFarriTech()">
         <div class="big-btn-icon" style="background:#7C3AED;">💬</div>
         <div class="big-btn-label">Ask FarriTech</div>
       </button>
-      <button class="big-btn" onclick="openDayRoute()">
+      <button class="big-btn" data-dash-key="day-route" onclick="openDayRoute()">
         <div class="big-btn-icon" style="background:#EA580C;">🗺️</div>
         <div class="big-btn-label">Day Route</div>
       </button>
-      <button class="big-btn" onclick="goTo('screen-mileage'); loadMileageLog()">
+      <button class="big-btn" data-dash-key="mileage" onclick="goTo('screen-mileage'); loadMileageLog()">
         <div class="big-btn-icon" style="background:#0F766E;">🚗</div>
         <div class="big-btn-label">Mileage Log</div>
       </button>
-      <button class="big-btn" onclick="goTo('screen-settings'); loadSettingsScreen();">
+      <button class="big-btn" data-dash-key="settings" onclick="goTo('screen-settings'); loadSettingsScreen();">
         <div class="big-btn-icon" style="background:#475569;">⚙️</div>
         <div class="big-btn-label">Settings</div>
       </button>
-      <button class="big-btn" onclick="startTour()">
+      <button class="big-btn" data-dash-key="how-to" onclick="startTour()">
         <div class="big-btn-icon" style="background:#FF0000;">▶️</div>
         <div class="big-btn-label">How to Use</div>
       </button>
@@ -1088,6 +1104,11 @@
       <button class="appt-filter-btn" id="appt-filter-today" onclick="setApptFilter('today')">Today</button>
       <button class="appt-filter-btn" id="appt-filter-all" onclick="setApptFilter('all')">All</button>
     </div>
+    <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px;">
+      <span style="font-size:0.78rem; color:var(--text-muted); font-weight:600;">Sort:</span>
+      <button class="appt-filter-btn active" id="appt-sort-date" onclick="setApptSort('date')">By date</button>
+      <button class="appt-filter-btn" id="appt-sort-az" onclick="setApptSort('az')">A–Z by customer</button>
+    </div>
     <!-- Name search -->
     <div class="search-wrap" style="margin-bottom:10px;">
       <span class="search-icon">🔍</span>
@@ -1707,6 +1728,7 @@ renderStatusBanner(); // reflect connectivity immediately, even before login
 
 // ── SCREEN NAVIGATION ──
 function goTo(screenId, pushHistory = true) {
+  if (typeof _dashEditing !== 'undefined' && _dashEditing && screenId !== 'screen-dashboard') endDashEdit();
   // Leaving the payment screen stops waiting on an iPOSpays keyed card (see chargeCardViaIpos).
   if (screenId !== 'screen-payment' && typeof _iposWait !== 'undefined' && _iposWait) _iposWait.stop();
   const current = document.querySelector('.screen:not(.hidden):not(.slide-left)');
@@ -1944,6 +1966,171 @@ async function doLogout() {
   await auth.signOut();
 }
 
+// ── MAIN SCREEN LAYOUT ──
+// Long-press any button to rearrange, iPhone style: buttons wiggle, drag one to move it,
+// – hides it, + brings it back, Done saves. Saved per person (on the business profile,
+// under dashboardLayouts[uid]) and in localStorage, so it's the same on phone and iPad and
+// works offline. Buttons added in later updates go at the end, so an update never
+// scrambles a layout. Role-hidden buttons (inline display:none) stay hidden regardless.
+const DASH_LS = 'farritech.dashLayout';
+let _dashEditing = false, _dashPress = null, _dashDrag = null, _dashSuppressClick = false;
+
+function dashButtons() { return Array.from(document.querySelectorAll('#dash-grid [data-dash-key]')); }
+
+function dashLayoutSaved() {
+  const remote = state.userProfile?.dashboardLayouts?.[state.user?.uid];
+  if (remote && Array.isArray(remote.order)) return remote;
+  try { const l = JSON.parse(localStorage.getItem(DASH_LS) || 'null'); if (l && Array.isArray(l.order)) return l; } catch (e) {}
+  return null;
+}
+
+function applyDashLayout() {
+  const grid = document.getElementById('dash-grid');
+  if (!grid) return;
+  const btns = dashButtons();
+  if (!grid.dataset.defaultOrder) grid.dataset.defaultOrder = btns.map(b => b.dataset.dashKey).join(',');
+  const layout = dashLayoutSaved();
+  const def = grid.dataset.defaultOrder.split(',');
+  const order = layout ? [...layout.order.filter(k => def.includes(k)), ...def.filter(k => !layout.order.includes(k))] : def;
+  const hidden = new Set(layout?.hidden || []);
+  order.forEach(k => { const b = grid.querySelector(`[data-dash-key="${k}"]`); if (b) grid.appendChild(b); });
+  btns.forEach(b => {
+    b.classList.toggle('dash-off', hidden.has(b.dataset.dashKey));
+    if (!b.querySelector('.dash-toggle')) {
+      const t = document.createElement('span');
+      t.className = 'dash-toggle';
+      t.setAttribute('role', 'button');
+      b.appendChild(t);
+    }
+    const t = b.querySelector('.dash-toggle');
+    const off = hidden.has(b.dataset.dashKey);
+    t.textContent = off ? '+' : '–';
+    t.style.background = off ? '#16a34a' : '#64748b';
+  });
+}
+
+function currentDashLayout() {
+  return {
+    order: dashButtons().map(b => b.dataset.dashKey),
+    hidden: dashButtons().filter(b => b.classList.contains('dash-off')).map(b => b.dataset.dashKey),
+  };
+}
+
+function saveDashLayout(layout) {
+  try { localStorage.setItem(DASH_LS, JSON.stringify(layout)); } catch (e) {}
+  const uid = state.user?.uid;
+  if (!uid) return;
+  state.userProfile = { ...(state.userProfile || {}), dashboardLayouts: { ...(state.userProfile?.dashboardLayouts || {}), [uid]: layout } };
+  const value = layout ? layout : firebase.firestore.FieldValue.delete();
+  performWrite(() => db.collection('farriers').doc(bizId()).set({ dashboardLayouts: { [uid]: value } }, { merge: true }));
+}
+
+function startDashEdit() {
+  if (_dashEditing) return;
+  _dashEditing = true;
+  document.getElementById('dash-grid').classList.add('editing');
+  document.getElementById('dash-edit-bar').style.display = 'flex';
+  document.getElementById('dash-edit-hint').style.display = 'block';
+  if (navigator.vibrate) navigator.vibrate(15);
+}
+
+function endDashEdit() {
+  if (!_dashEditing) return;
+  _dashEditing = false;
+  document.getElementById('dash-grid').classList.remove('editing');
+  document.getElementById('dash-edit-bar').style.display = 'none';
+  document.getElementById('dash-edit-hint').style.display = 'none';
+  saveDashLayout(currentDashLayout());
+}
+
+function resetDashLayout() {
+  if (!confirm('Put the main screen buttons back in their original order and show them all?')) return;
+  try { localStorage.removeItem(DASH_LS); } catch (e) {}
+  saveDashLayout(null);
+  try { localStorage.removeItem(DASH_LS); } catch (e) {}
+  applyDashLayout();
+}
+
+function initDashLayout() {
+  const grid = document.getElementById('dash-grid');
+  if (!grid || grid.dataset.dashInit) { applyDashLayout(); return; }
+  grid.dataset.dashInit = '1';
+  applyDashLayout();
+
+  // While editing, a tap must not open the screen behind the button.
+  grid.addEventListener('click', e => {
+    const btn = e.target.closest('[data-dash-key]');
+    if (!btn) return;
+    if (_dashSuppressClick) { _dashSuppressClick = false; e.preventDefault(); e.stopPropagation(); return; }
+    if (!_dashEditing) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.target.closest('.dash-toggle')) {
+      btn.classList.toggle('dash-off');
+      applyDashToggleLabels();
+    }
+  }, true);
+  grid.addEventListener('contextmenu', e => { if (e.target.closest('[data-dash-key]')) e.preventDefault(); });
+
+  grid.addEventListener('pointerdown', e => {
+    _dashSuppressClick = false;
+    const btn = e.target.closest('[data-dash-key]');
+    if (!btn || e.target.closest('.dash-toggle')) return;
+    if (_dashEditing) { beginDashDrag(btn, e); return; }
+    // Long-press (0.5 s without moving) starts editing, holding the button to drag.
+    const x0 = e.clientX, y0 = e.clientY;
+    _dashPress = { btn, x0, y0, timer: setTimeout(() => {
+      _dashPress = null;
+      _dashSuppressClick = true;
+      startDashEdit();
+      beginDashDrag(btn, { clientX: x0, clientY: y0, pointerId: e.pointerId });
+    }, 500) };
+  });
+  const cancelPress = () => { if (_dashPress) { clearTimeout(_dashPress.timer); _dashPress = null; } };
+  window.addEventListener('pointermove', e => {
+    if (_dashPress && Math.hypot(e.clientX - _dashPress.x0, e.clientY - _dashPress.y0) > 10) cancelPress();
+    if (_dashDrag) moveDashDrag(e);
+  }, { passive: false });
+  window.addEventListener('pointerup', () => { cancelPress(); endDashDrag(); });
+  window.addEventListener('pointercancel', () => { cancelPress(); endDashDrag(); });
+  // iOS Safari scrolls on touchmove unless it's prevented while dragging.
+  window.addEventListener('touchmove', e => { if (_dashDrag) e.preventDefault(); }, { passive: false });
+}
+
+function applyDashToggleLabels() {
+  dashButtons().forEach(b => {
+    const t = b.querySelector('.dash-toggle'); if (!t) return;
+    const off = b.classList.contains('dash-off');
+    t.textContent = off ? '+' : '–';
+    t.style.background = off ? '#16a34a' : '#64748b';
+  });
+}
+
+function beginDashDrag(btn, e) {
+  _dashDrag = { btn, moved: false, x0: e.clientX, y0: e.clientY };
+  btn.classList.add('dash-dragging');
+}
+
+function moveDashDrag(e) {
+  const d = _dashDrag;
+  if (!d) return;
+  if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 6) return;
+  d.moved = true;
+  if (e.cancelable) e.preventDefault();
+  const grid = document.getElementById('dash-grid');
+  const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('#dash-grid [data-dash-key]');
+  if (!over || over === d.btn) return;
+  const items = dashButtons();
+  const from = items.indexOf(d.btn), to = items.indexOf(over);
+  grid.insertBefore(d.btn, from < to ? over.nextSibling : over);
+}
+
+function endDashDrag() {
+  if (!_dashDrag) return;
+  if (_dashDrag.moved) _dashSuppressClick = true;
+  _dashDrag.btn.classList.remove('dash-dragging');
+  _dashDrag = null;
+}
+
 // ── USER PROFILE ──
 async function loadUserProfile() {
   if (!state.user) return;
@@ -2031,6 +2218,7 @@ async function loadAllHorses() {
 
 // ── DASHBOARD ──
 async function loadDashboard() {
+  initDashLayout();
   const profile = state.userProfile;
   const bizName = profile?.businessName || profile?.name || state.user?.displayName || 'Farrier';
   const email = state.user?.email || '';
@@ -3329,6 +3517,14 @@ function continueToInvoiceReview() {
 // ── FIND APPOINTMENT ──
 let allAppts = [];
 let apptFilter = 'upcoming';
+let apptSort = 'date'; // 'date' or 'az' (customer name, then date)
+
+function setApptSort(sort) {
+  apptSort = sort === 'az' ? 'az' : 'date';
+  document.getElementById('appt-sort-date')?.classList.toggle('active', apptSort === 'date');
+  document.getElementById('appt-sort-az')?.classList.toggle('active', apptSort === 'az');
+  filterApptResults();
+}
 
 async function loadApptSearch() {
   const resultsEl = document.getElementById('appt-search-results');
@@ -3373,7 +3569,9 @@ function setApptFilter(filter, render = true) {
 
 function filterApptResults() {
   const q = (document.getElementById('appt-search-input')?.value || '').toLowerCase().trim();
-  const today = new Date().toISOString().split('T')[0];
+  // Local date: toISOString() is UTC, which is already tomorrow in the evening here.
+  const _t = new Date();
+  const today = `${_t.getFullYear()}-${String(_t.getMonth() + 1).padStart(2, '0')}-${String(_t.getDate()).padStart(2, '0')}`;
 
   let filtered = allAppts.filter(a => {
     if (apptFilter === 'today')    return a.requestedDate === today;
@@ -3391,8 +3589,10 @@ function filterApptResults() {
 
   // Sort ascending for upcoming, descending for all/past
   filtered.sort((a, b) => {
-    const cmp = (a.requestedDate || '').localeCompare(b.requestedDate || '');
-    return apptFilter === 'all' ? -cmp : cmp;
+    const byDate = (a.requestedDate || '').localeCompare(b.requestedDate || '') || (a.requestedTime || '').localeCompare(b.requestedTime || '');
+    const dated = apptFilter === 'all' ? -byDate : byDate;
+    if (apptSort === 'az') return (a.customerName || '').localeCompare(b.customerName || '', undefined, { sensitivity: 'base' }) || dated;
+    return dated;
   });
 
   const resultsEl = document.getElementById('appt-search-results');
