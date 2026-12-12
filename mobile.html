@@ -2839,7 +2839,16 @@ function updateLineTotalHint(idx) {
 }
 
 function addInvoiceLine() {
-  state.invoiceLines.push(emptyInvoiceLine());
+  // Add-ons (pads, packing, suspensory upcharge…) usually go on the horse just
+  // invoiced, so the new line starts on the previous line's horse. Left blank it fell
+  // to "General / Other", and the add-on never showed in that horse's history.
+  const line = emptyInvoiceLine();
+  const prev = state.invoiceLines[state.invoiceLines.length - 1];
+  if (prev && prev.horseName && prev.horseName !== FarriPricing.MULTIPLE_HORSES) {
+    line.horseId = prev.horseId || '';
+    line.horseName = prev.horseName;
+  }
+  state.invoiceLines.push(line);
   renderInvoiceLines();
 }
 
