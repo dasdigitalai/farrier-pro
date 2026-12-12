@@ -258,6 +258,8 @@ export function getHorsesDue({ horses, appointments, invoices, customers }, { to
   const rows = [];
   let noCycle = 0, noHistory = 0;
   for (const h of horses) {
+    // Same as the app: gone-for-season, moved and deceased horses are never due.
+    if (['away', 'moved', 'deceased'].includes(h.status)) continue;
     const name = norm(h.name);
     const forHorse = (byId, byName) => [...(byId.get(h.id) || []), ...(name ? (byName.get(name) || []).filter(r => sameCustomerDoc(h, r.doc)) : [])];
     const appts = forHorse(apptById, apptByName), invs = forHorse(invById, invByName);
@@ -271,7 +273,7 @@ export function getHorsesDue({ horses, appointments, invoices, customers }, { to
 
     let next = null;
     if (upcoming[0]) next = { date: upcoming[0], booked: true };
-    else if (last && cycle) { const due = addDays(last, cycle * 7); next = { date: due, booked: false, overdue: due < today }; }
+    else if (last && cycle) { const from = [last, localDate(h.returnedAt, tz)].filter(Boolean).sort().at(-1); const due = addDays(from, cycle * 7); next = { date: due, booked: false, overdue: due < today }; }
     if (!next) { if (!cycle) noCycle++; else noHistory++; continue; }
     if (!(next.date < end)) continue;
 
