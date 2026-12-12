@@ -1022,7 +1022,7 @@
       <button id="appt-view-customer-btn" onclick="goTo('screen-customer'); loadCustomerDetail(state.customer);" style="display:none; background:var(--bg); border:1.5px solid var(--border); color:var(--blue); font-weight:700; font-size:0.78rem; padding:7px 12px; border-radius:8px; white-space:nowrap;">View Customer</button>
     </div>
     <div id="appt-cancelled-banner" style="display:none; background:var(--danger-bg); border:2px solid #fca5a5; color:var(--danger); border-radius:10px; padding:10px 14px; margin-bottom:12px; font-weight:700; font-size:0.85rem;">
-      ⚠️ This appointment is cancelled
+      ⚠️ This appointment is cancelled — pick a new date and Save to rebook it
     </div>
     <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
       <div class="field">
@@ -1032,6 +1032,16 @@
       <div class="field">
         <label>Time *</label>
         <input type="time" id="appt-time" style="color-scheme:light;">
+      </div>
+    </div>
+    <!-- Edit only: move the appointment without retyping the date -->
+    <div id="appt-move-wrap" style="display:none; margin:-4px 0 12px;">
+      <div style="font-size:0.78rem; color:var(--text-muted); margin-bottom:4px;">Move to:</div>
+      <div style="display:flex; gap:6px;">
+        <button type="button" class="appt-filter-btn" onclick="moveApptDate(-1)">← 1 day</button>
+        <button type="button" class="appt-filter-btn" onclick="moveApptDate(1)">1 day →</button>
+        <button type="button" class="appt-filter-btn" onclick="moveApptDate(7)">1 week →</button>
+        <button type="button" class="appt-filter-btn" onclick="moveApptDate(0)">Today</button>
       </div>
     </div>
     <div class="field" id="appt-horses-fallback-wrap"><label>Number of Horses</label><input type="number" id="appt-horses" value="1" min="1"></div>
@@ -1054,7 +1064,10 @@
     <button class="btn-primary" id="appt-save-btn" onclick="saveNewAppointment()">📅 Save Appointment</button>
     <div style="margin-top:8px;"></div>
     <button class="btn-secondary" onclick="goBack()">Discard, Go Back</button>
-    <div id="appt-cancel-appt-wrap" style="display:none; margin-top:20px;">
+    <div id="appt-done-wrap" style="display:none; margin-top:20px;">
+      <button class="btn-secondary" onclick="openMarkApptDone()" style="border-color:#86efac; color:#15803d;">✅ Mark Done (pick the day it was done)</button>
+    </div>
+    <div id="appt-cancel-appt-wrap" style="display:none; margin-top:12px;">
       <button class="btn-danger" onclick="cancelAppointment()">🚫 Cancel This Appointment</button>
     </div>
   </div>
@@ -6811,10 +6824,13 @@ function setApptDateTime(date, time) {
 // ── NEW / EDIT APPOINTMENT ──
 function startNewAppointment() {
   state.editingApptId = null;
+  state.editingAppt = null;
   document.getElementById('appt-form-title').textContent = 'New Appointment';
   document.getElementById('appt-save-btn').textContent = '📅 Save Appointment';
   document.getElementById('appt-cancelled-banner').style.display = 'none';
   document.getElementById('appt-cancel-appt-wrap').style.display = 'none';
+  document.getElementById('appt-move-wrap').style.display = 'none';
+  document.getElementById('appt-done-wrap').style.display = 'none';
   document.getElementById('appt-view-customer-btn').style.display = 'none';
   document.getElementById('appt-customer-name').textContent = state.customer.name;
   document.getElementById('appt-customer-farm').textContent = state.customer.farmName || '';
@@ -6852,6 +6868,10 @@ function startEditAppointment(appt) {
   const isCancelled = appt.status === 'cancelled';
   document.getElementById('appt-cancelled-banner').style.display = isCancelled ? 'block' : 'none';
   document.getElementById('appt-cancel-appt-wrap').style.display = isCancelled ? 'none' : 'block';
+  document.getElementById('appt-move-wrap').style.display = 'block';
+  const isDoneAppt = appt.status === 'completed' || appt.status === 'invoiced';
+  document.getElementById('appt-done-wrap').style.display = isCancelled || isDoneAppt ? 'none' : 'block';
+  state.editingAppt = appt;
   document.getElementById('appt-view-customer-btn').style.display = 'inline-block';
   document.getElementById('appt-customer-name').textContent = state.customer.name;
   document.getElementById('appt-customer-farm').textContent = state.customer.farmName || '';
@@ -6931,11 +6951,20 @@ async function saveNewAppointment() {
 
   const suffix = netState.online ? '' : ' (will sync when back online)';
   if (editingId) {
+    const before = state.editingAppt?.id === editingId ? state.editingAppt : null;
+    const moved = before && before.requestedDate && before.requestedDate !== date;
+    // Saving a cancelled appointment with a new date rebooks it, instead of leaving a
+    // cancelled appointment sitting on the new day.
+    const rebook = before?.status === 'cancelled' && moved;
     performWrite(() => db.collection('appointments').doc(editingId).update({
       ...fields,
+      ...(rebook ? { status: 'confirmed', cancelledAt: firebase.firestore.FieldValue.delete(), rebookedAt: firebase.firestore.FieldValue.serverTimestamp() } : {}),
+      ...(moved ? { movedFrom: before.requestedDate } : {}),
       updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
     }));
-    showSuccess('Appointment Updated!', `${state.customer.name} on ${date}${time ? ' at ' + fmtTime(time) : ''}${suffix}`);
+    const when = `${date}${time ? ' at ' + fmtTime(time) : ''}`;
+    showSuccess(rebook ? 'Appointment Rebooked!' : moved ? 'Appointment Moved!' : 'Appointment Updated!',
+      `${state.customer.name}: ${moved ? `${before.requestedDate} → ` : 'on '}${when}${suffix}`);
   } else {
     const docRef = db.collection('appointments').doc();
     performWrite(() => docRef.set({
@@ -6954,6 +6983,53 @@ async function saveNewAppointment() {
     showSuccess('Appointment Saved!', `${state.customer.name} on ${date}${time ? ' at ' + fmtTime(time) : ''}${suffix}`);
   }
   btn.disabled = false; btn.textContent = editingId ? 'Save Changes' : '📅 Save Appointment';
+}
+
+// Quick move on the edit screen: ±days from the date in the box, or today.
+function moveApptDate(days) {
+  const input = document.getElementById('appt-date');
+  const pad = n => String(n).padStart(2, '0');
+  let d;
+  if (days === 0) d = new Date();
+  else {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.value || '');
+    const base = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date();
+    d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + days);
+  }
+  input.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; // local date, not UTC
+  input.dispatchEvent(new Event('change'));
+}
+
+// Mark an appointment done on the day the work actually happened (e.g. the horses were
+// done the day before it was booked). Moves it to that day and marks it completed, so
+// the calendar's "Horses done" shows it there.
+function openMarkApptDone() {
+  const a = state.editingAppt;
+  if (!a) return;
+  const pad = n => String(n).padStart(2, '0');
+  const t = new Date();
+  const today = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+  showHorseStatusSheet(`
+    <div style="font-weight:800; font-size:1.05rem; margin-bottom:8px;">✅ Mark done</div>
+    <div class="field"><label>Day it was done</label><input type="date" id="appt-done-date" value="${today}" style="color-scheme:light;"></div>
+    <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:12px;">Booked for ${escapeHtml(a.requestedDate || '')}. Saving moves it to this day and marks it completed.</div>
+    <button class="btn-primary" onclick="markApptDone()">Save</button>
+    <button class="btn-secondary" onclick="closeHorseStatusSheet()" style="margin-top:8px;">Cancel</button>`);
+}
+
+function markApptDone() {
+  const a = state.editingAppt;
+  const day = document.getElementById('appt-done-date')?.value;
+  if (!a || !/^\d{4}-\d{2}-\d{2}$/.test(day || '')) { showToast('Pick a date', 'error'); return; }
+  closeHorseStatusSheet();
+  performWrite(() => db.collection('appointments').doc(a.id).update({
+    status: 'completed',
+    requestedDate: day,
+    ...(a.requestedDate && a.requestedDate !== day ? { movedFrom: a.requestedDate } : {}),
+    completedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+  }));
+  showSuccess('Marked Done!', `${state.customer.name} on ${day}${netState.online ? '' : ' (will sync when back online)'}`);
 }
 
 async function cancelAppointment() {
