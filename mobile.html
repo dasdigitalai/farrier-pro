@@ -234,6 +234,8 @@
   .cal-chip.g { background:var(--success-bg); color:#166534; }
   .cal-chip.a { background:var(--warning-bg); color:#92400e; }
   .cal-chip.b { background:#dbeafe; color:#1e40af; }
+  .cal-chip.d { background:#f3e8ff; color:#6b21a8; }
+  .cal-chip.d.late { background:#fee2e2; color:#b91c1c; }
   .cal-appt { padding:12px 14px; background:var(--surface); border-radius:var(--radius-sm); margin-bottom:8px; box-shadow:var(--shadow); border-left:4px solid var(--blue); cursor:pointer; }
   .cal-appt:active { opacity:0.75; }
   .cal-appt.cancelled { opacity:0.55; border-left-color:var(--danger); }
@@ -3338,7 +3340,7 @@ function filterApptResults() {
 // Month or week grid on top, the tapped day's appointments and horses done below.
 // Day math and grouping live in lib/calendar-data.js (shared logic, unit-tested); dates are
 // local ('YYYY-MM-DD' keys) — never toISOString(), which is UTC and flips the day in the evening.
-const calState = { view: 'month', sel: null, appts: [], days: {}, invoices: [], apptsLoaded: false, apptsError: '' };
+const calState = { view: 'month', sel: null, appts: [], days: {}, invoices: [], apptsLoaded: false, apptsError: '', invoicesLoaded: false, due: {} };
 
 function calToday() { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
 
@@ -3356,15 +3358,35 @@ function openCalendar() {
 // cached can hang, so neither waits on the other).
 function loadCalendarData() {
   const uid = bizId();
+  calState.invoicesLoaded = false;
+  // Horses are needed for due dates; they usually are loaded already.
+  if (!(state.allHorses || []).length) loadAllHorses().then(() => { calState.due = calendarDueByDay(); renderCalendar(); }).catch(() => {});
   if (!uid) { calState.apptsLoaded = true; renderCalendar(); return; }
   const rows = (col) => db.collection(col).where('farrierId', '==', uid).get().then(s => s.docs.map(d => ({ id: d.id, ...d.data() })));
-  const regroup = () => { calState.days = FarriCalendar.groupByDay(calState.appts, calState.invoices); renderCalendar(); };
+  const regroup = () => { calState.days = FarriCalendar.groupByDay(calState.appts, calState.invoices); calState.due = calendarDueByDay(); renderCalendar(); };
   rows('appointments')
     .then(r => { calState.appts = r; calState.apptsLoaded = true; regroup(); })
     .catch(e => { console.error('calendar appointments:', e); calState.apptsLoaded = true; calState.apptsError = e.message || 'Could not load appointments.'; renderCalendar(); });
   rows('invoices')
-    .then(r => { calState.invoices = r; regroup(); })
+    .then(r => { calState.invoices = r; calState.invoicesLoaded = true; regroup(); })
     .catch(e => console.error('calendar invoices:', e));
+}
+
+// Horses coming due, by the day they're due: same rules as Upcoming Service
+// (lib/horse-history.js) — last service + shoeing cycle, for active horses of active
+// customers that aren't already booked. Overdue ones sit on the day they fell due.
+function calendarDueByDay() {
+  if (!calState.apptsLoaded || !calState.invoicesLoaded) return {};
+  const due = {};
+  (state.allHorses || []).forEach(h => {
+    if (FarriHorseHistory.statusOf(h) !== 'active') return;
+    if (isCustomerInactive((state.customers || []).find(c => c.id === h.customerId))) return;
+    const hist = FarriHorseHistory.build(h, calState.appts, calState.invoices);
+    const next = hist.nextService;
+    if (!next || !next.estimated) return; // no cycle yet, or already booked
+    (due[FarriCalendar.keyOf(next.date)] = due[FarriCalendar.keyOf(next.date)] || []).push({ h, overdue: !!next.overdue });
+  });
+  return due;
 }
 
 function setCalendarView(v) {
@@ -3414,7 +3436,8 @@ function renderCalendar() {
     const s = C.summarize(calState.days[k]);
     const chips = (s.confirmed ? `<span class="cal-chip g">✓ ${s.confirmed}</span>` : '')
       + (s.other ? `<span class="cal-chip a">⏳ ${s.other}</span>` : '')
-      + (s.done ? `<span class="cal-chip b">🐴 ${s.done}</span>` : '');
+      + (s.done ? `<span class="cal-chip b">🐴 ${s.done}</span>` : '')
+      + ((calState.due[k] || []).length ? `<span class="cal-chip d${k < todayKey ? ' late' : ''}">⏰ ${calState.due[k].length}</span>` : '');
     return `<button class="cal-cell${k === todayKey ? ' today' : ''}${k === selKey ? ' selected' : ''}" onclick="selectCalendarDay('${k}')" aria-label="${escapeHtml(d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }))}"><span class="cal-num">${d.getDate()}</span>${chips}</button>`;
   };
   const weeks = calState.view === 'month'
@@ -3465,11 +3488,21 @@ function renderCalendarDay(key, date) {
       ${h.services.length || h.invoiceNumber ? `<div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px;">${escapeHtml(h.services.join(', '))}${h.invoiceNumber ? `${h.services.length ? ' · ' : ''}Invoice #${escapeHtml(h.invoiceNumber)}` : ''}</div>` : ''}
     </div>`;
 
+  // Horses due this day (not booked yet), grouped by farm so one visit can cover them.
+  const dueList = (calState.due[key] || []).slice().sort((a, b) => (horseOwner(a.h).farm || horseOwner(a.h).name).localeCompare(horseOwner(b.h).farm || horseOwner(b.h).name));
+  const dueHtml = dueList.length ? `<div style="font-weight:700;font-size:0.9rem;margin:16px 0 8px;">⏰ Due, not booked (${dueList.length})</div>`
+    + dueList.map(({ h, overdue }) => { const o = horseOwner(h); return `
+      <div class="card" style="padding:10px 12px;margin-bottom:6px;box-shadow:none;border:1px solid #e9d5ff;background:#faf5ff;cursor:pointer;" onclick="openUpcomingHorse('${escapeHtml(h.id)}')">
+        <div style="font-size:0.9rem;">🐴 <strong>${escapeHtml(h.name || 'Unnamed')}</strong><span style="color:var(--text-muted);"> · ${escapeHtml(o.name || '')}${o.farm ? ` (${escapeHtml(o.farm)})` : ''}</span> ${overdue ? '<span class="badge badge-danger">overdue</span>' : ''}</div>
+        <div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px;">Every ${escapeHtml(h.shoeingCycleWeeks)} weeks · tap to book</div>
+      </div>`; }).join('') : '';
+
   el.innerHTML = heading
     + `<div style="font-weight:700;font-size:0.9rem;margin-bottom:8px;">📋 Appointments (${live.length})${booked ? `<span style="color:var(--text-muted);font-weight:500;"> · ${booked} horse${booked === 1 ? '' : 's'} booked</span>` : ''}</div>`
     + (day.appts.length ? day.appts.map(apptCard).join('') : '<div style="color:var(--text-muted);font-size:0.88rem;margin-bottom:8px;">No appointments this day.</div>')
     + `<div style="font-weight:700;font-size:0.9rem;margin:16px 0 8px;">🐴 Horses done (${day.done.length})</div>`
-    + (day.done.length ? day.done.map(doneRow).join('') : '<div style="color:var(--text-muted);font-size:0.82rem;">No horses recorded as done this day. They appear here once they\'re on an invoice, or the appointment is marked completed.</div>');
+    + (day.done.length ? day.done.map(doneRow).join('') : '<div style="color:var(--text-muted);font-size:0.82rem;">No horses recorded as done this day. They appear here once they\'re on an invoice, or the appointment is marked completed.</div>')
+    + dueHtml;
 }
 
 function openCalendarAppt(id) {
