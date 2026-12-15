@@ -15978,7 +15978,7 @@ useEffect(() => {
                 <div style={{display:'flex', alignItems:'center', gap:'10px', marginTop:'0.75rem', flexWrap:'wrap'}}>
                   <input type="checkbox" id="cardPriceToggle" checked={Boolean(cardPriceEnabled)} onChange={(e)=>setCardPriceEnabled(e.target.checked)} style={{width:'18px',height:'18px'}} />
                   <label htmlFor="cardPriceToggle" style={{cursor:'pointer'}}>Card price (dual pricing): card payments are</label>
-                  <input type="number" min="0" max="5" step="0.1" value={cardPricePercent} disabled={!cardPriceEnabled}
+                  <input type="number" min="0" max="5" step="0.01" value={cardPricePercent} disabled={!cardPriceEnabled}
                     onChange={(e)=>setCardPricePercent(e.target.value)} style={{width:'80px'}} />
                   <span>% more than the cash or check price</span>
                 </div>
