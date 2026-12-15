@@ -37,6 +37,10 @@
   
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
   <style>
+    /* Invoice price: no spinner arrows, so a stray click or scroll can't nudge a price by a cent. */
+    input.no-spin::-webkit-outer-spin-button,
+    input.no-spin::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    input.no-spin { -moz-appearance: textfield; appearance: textfield; }
     * {
       margin: 0;
       padding: 0;
@@ -15522,8 +15526,11 @@ useEffect(() => {
                     <input 
                       type="number"
                       placeholder="0.00"
+                      className="no-spin"
                       value={item.amount || ''}
                       onChange={(e) => updateItem(idx, 'amount', e.target.value)}
+                      onWheel={(e) => e.currentTarget.blur()}
+                      onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault(); }}
                       style={{
                         flex: 1,
                         padding: '0.75rem',
