@@ -564,6 +564,23 @@ test('a paid invoice\'s pay link shows the receipt: business, lines, total, card
 });
 
 
+test('a card-paid receipt totals the invoice at the card price so Total and Paid match', async () => {
+  const inv = newInvoice('inv052', { cardPriceRate: 0.0375, items: [{ description: 'Bar shoes', horseName: 'Test Horse', unitPrice: 1, qty: 1, amount: 1 }], total: 1 });
+  const { ref } = await K.createKadimaPage(CREDS, 'inv052', inv);
+  kadimaPayment(ref, { amount: 1.04 });
+  await K.syncKadimaInvoice(CREDS, 'inv052');
+  const res = fakeRes();
+  await payPage({ query: { invoice: 'inv052' } }, res);
+  assert.match(res.body, /Bar shoes[\s\S]*\$1\.00[\s\S]*Card price adjustment[\s\S]*\$0\.04[\s\S]*Total<\/td><td class="r">\$1\.04[\s\S]*Paid[\s\S]*\$1\.04/);
+  // A cash-price payment gets no adjustment line.
+  const cash = newInvoice('inv053', { cardPriceRate: 0.0375, items: [{ description: 'Trim', unitPrice: 1, qty: 1, amount: 1 }], total: 1, status: 'paid',
+    payments: [{ amount: 1, creditAmount: 1, method: 'cash', date: new Date().toISOString() }] });
+  const res2 = fakeRes();
+  await payPage({ query: { invoice: 'inv053' } }, res2);
+  assert.ok(!res2.body.includes('Card price adjustment'));
+  assert.match(res2.body, /Total<\/td><td class="r">\$1\.00/);
+});
+
 test('pages that belong to no farrier still show the FarriTech logo', async () => {
   const res = fakeRes();
   await payPage({ query: { invoice: 'doesNotExist01' } }, res);

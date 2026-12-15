@@ -110,13 +110,18 @@ async function receiptHtml(invoiceId) {
   const refunds = (Array.isArray(inv.refunds) ? inv.refunds : []).map(r =>
     `<tr><td>Refunded ${escapeHtml(fmtDate(r.date, tz))}</td><td class="r">−${escapeHtml(dollars(r.amount))}</td></tr>`).join('');
   const status = inv.status === 'refunded' ? ['REFUNDED', '#b45309'] : inv.status === 'paid' ? ['PAID', '#059669'] : inv.status === 'partial' ? ['PARTIALLY PAID', '#b45309'] : null;
+  // Paid by card at the card price: show the extra as its own line and total the invoice at what
+  // was charged, so Total and Paid match.
+  const adjCents = P.cardAdjustmentCents(inv);
+  const adjRow = adjCents > 0 ? `<tr><td>Card price adjustment</td><td class="r">${escapeHtml(P.money(adjCents))}</td></tr>` : '';
+  const totalShown = adjCents > 0 ? P.money(P.toCents(inv.total) + adjCents) : dollars(inv.total);
   const owed = Number(inv.balanceDue) > 0 && inv.status !== 'paid' && inv.status !== 'refunded'
     ? `<tr class="tot"><td>Balance due</td><td class="r">${escapeHtml(dollars(inv.balanceDue))}</td></tr>` : '';
   return `<div class="rcpt">
   <div class="rh"><div><div class="biz">Invoice #${escapeHtml(inv.invoiceNumber || '')}</div>
   <div class="sub">${dated ? escapeHtml(dated) : ''}${inv.customerName ? `${dated ? '<br>' : ''}Bill to: ${escapeHtml(inv.customerName)}` : ''}</div></div>
   ${status ? `<span class="badge" style="color:${status[1]};border-color:${status[1]}">${status[0]}</span>` : ''}</div>
-  <table>${rows}<tr class="tot"><td>Total</td><td class="r">${escapeHtml(dollars(inv.total))}</td></tr>${payments}${refunds}${owed}</table>
+  <table>${rows}${adjRow}<tr class="tot"><td>Total</td><td class="r">${escapeHtml(totalShown)}</td></tr>${payments}${refunds}${owed}</table>
 </div>`;
 }
 

@@ -1856,10 +1856,20 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
         y += 10;
         if (y > pageH - 110) { doc.addPage(); y = 72; }
 
+        // Paid by card at the card price: show the extra as its own line and total the invoice at
+        // what was charged, so TOTAL and AMOUNT PAID match.
+        const _adjCents = FarriPricing.cardAdjustmentCents(invoice);
+        if (_adjCents > 0) {
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(10);
+          doc.text("CARD PRICE ADJUSTMENT", pageW - 140, y, { align: "right" });
+          doc.text(FarriPricing.money(_adjCents), pageW - 48, y, { align: "right" });
+          y += 20;
+        }
         doc.setFont("helvetica", "bold");
         doc.setFontSize(12);
         doc.text("TOTAL", pageW - 140, y, { align: "right" });
-        doc.text(total, pageW - 48, y, { align: "right" });
+        doc.text(_adjCents > 0 ? FarriPricing.money(FarriPricing.toCents(invoice.total) + _adjCents) : total, pageW - 48, y, { align: "right" });
 
         // Dual pricing: show both prices for what's owed
         const _prices = FarriPricing.dualPrices(invoice);
