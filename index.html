@@ -2090,7 +2090,9 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
         const invoiceNum = safeText_(invoice.invoiceNumber || invoice.id?.slice(-6).toUpperCase() || "");
         const customerName = safeText_(invoice.customerName || "");
         const firstName = customerName.split(" ")[0] || "there";
-        const total = Number(invoice.total || 0).toFixed(2);
+        // Paid by card at the card price: total the invoice at what was charged (see cardAdjustmentCents).
+        const adjCents = FarriPricing.cardAdjustmentCents(invoice);
+        const total = ((FarriPricing.toCents(invoice.total) + adjCents) / 100).toFixed(2);
         const paidSoFar = invoice.paidAmount || (invoice.payments||[]).reduce((s,p)=>s+(p.amount||0),0);
         const balanceDue = (invoice.status === 'paid' ? 0 : FarriPricing.balanceCents({ ...invoice, status: 'outstanding' }) / 100).toFixed(2);
         const isPaid = parseFloat(balanceDue) <= 0;
@@ -2137,6 +2139,7 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
       <table style="width:100%;border-collapse:collapse;font-size:14px;color:#374151;margin-bottom:12px;">
         <tr><td style="padding:4px 0;color:#6b7280;width:140px;">Invoice #</td><td><strong>${invoiceNum}</strong></td></tr>
         <tr><td style="padding:4px 0;color:#6b7280;">Customer</td><td>${customerName}</td></tr>
+        ${adjCents > 0 ? `<tr><td style="padding:4px 0;color:#6b7280;">Card price adjustment</td><td>${FarriPricing.money(adjCents)}</td></tr>` : ""}
         <tr><td style="padding:4px 0;color:#6b7280;">Total</td><td><strong>$${total}</strong></td></tr>
         ${paidSoFar > 0 ? `<tr><td style="padding:4px 0;color:#6b7280;">Paid</td><td style="color:#10b981;"><strong>$${Number(paidSoFar).toFixed(2)}</strong></td></tr>` : ""}
         <tr><td style="padding:4px 0;color:#6b7280;">Balance Due</td><td><strong style="color:${isPaid ? '#10b981' : '#dc2626'};">${isPaid ? "Paid in Full" : "$" + balanceDue}</strong></td></tr>

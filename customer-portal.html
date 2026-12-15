@@ -959,9 +959,18 @@
         y = Math.max(yH, yD, top + 14) + 4;
       });
       y += 10; doc.setLineWidth(0.5); doc.setDrawColor(180); doc.line(pageW - 200, y, pageW - 48, y); y += 16;
+      // Paid by card at the card price: show the extra as its own line and total the invoice at
+      // what was charged, so the total matches what was paid.
+      const adjCents = FarriPricing.cardAdjustmentCents(invoice);
+      if (adjCents > 0) {
+        doc.setFont("helvetica", "normal"); doc.setFontSize(10);
+        doc.text("CARD PRICE ADJUSTMENT", pageW - 200, y);
+        doc.text(FarriPricing.money(adjCents), pageW - 48, y, { align: "right" });
+        y += 20;
+      }
       doc.setFont("helvetica", "bold"); doc.setFontSize(12);
-      doc.text("TOTAL DUE", pageW - 200, y);
-      doc.text("$" + Number(invoice.total || invoice.amount || 0).toFixed(2), pageW - 48, y, { align: "right" });
+      doc.text(adjCents > 0 ? "TOTAL" : "TOTAL DUE", pageW - 200, y);
+      doc.text(adjCents > 0 ? FarriPricing.money(FarriPricing.toCents(invoice.total || invoice.amount) + adjCents) : "$" + Number(invoice.total || invoice.amount || 0).toFixed(2), pageW - 48, y, { align: "right" });
 
       // Footer: printed date + Powered by FarriTech
       const footerY = pageH - 38;

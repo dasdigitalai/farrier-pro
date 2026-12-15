@@ -5675,7 +5675,9 @@ async function disconnectStripe() {
 
 // ── INVOICE EMAIL BUILDER ──
 function buildInvoiceEmail(inv, bizName, firstName, payUrl) {
-  const total = (inv.total || 0).toFixed(2);
+  // Paid by card at the card price: total the invoice at what was charged (see cardAdjustmentCents).
+  const adjCents = FarriPricing.cardAdjustmentCents(inv);
+  const total = ((FarriPricing.toCents(inv.total) + adjCents) / 100).toFixed(2);
   const prices = FarriPricing.dualPrices(inv);
   // Grouped by horse: a horse row, its services, then that horse's total.
   const td = 'padding:6px 8px;font-size:14px;color:#374151;';
@@ -5697,6 +5699,7 @@ function buildInvoiceEmail(inv, bizName, firstName, payUrl) {
       <table style="width:100%;border-collapse:collapse;margin-bottom:12px;">
         <tr><td style="padding:4px 0;color:#6b7280;width:140px;">Invoice #</td><td><strong>${inv.invoiceNumber}</strong></td></tr>
         <tr><td style="padding:4px 0;color:#6b7280;">Customer</td><td>${inv.customerName}</td></tr>
+        ${adjCents > 0 ? `<tr><td style="padding:4px 0;color:#6b7280;">Card price adjustment</td><td>${FarriPricing.money(adjCents)}</td></tr>` : ''}
         <tr><td style="padding:4px 0;color:#6b7280;">Total</td><td><strong>$${total}</strong></td></tr>
         ${prices.card !== null ? `<tr><td style="padding:4px 0;color:#6b7280;">Price</td><td>Card price <strong>${FarriPricing.money(prices.card)}</strong> / Cash or check <strong>${FarriPricing.money(prices.cash)}</strong></td></tr>` : ''}
       </table>
