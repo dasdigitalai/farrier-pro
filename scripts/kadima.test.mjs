@@ -686,6 +686,45 @@ test('the price page tells the customer about Zelle and Venmo when the farrier t
   assert.ok(res.body.includes('Spatz Farrier Co'));
 });
 
+test('an unpaid invoice gets a line-by-line Card price / Cash price table that adds up at both prices', () => {
+  const P = globalThis.FarriPricing;
+  const inv = { status: 'outstanding', total: 260, cardPriceRate: 0.0375, items: [{ description: 'Full set', amount: 200 }, { description: 'Trim', amount: 60 }] };
+  const d = P.dualLines(inv);
+  assert.deepEqual(d.cashCents, [20000, 6000]);
+  assert.deepEqual(d.cardCents, [20750, 6225]);
+  assert.equal(d.cashTotal, 26000);
+  assert.equal(d.cardTotal, 26975);
+  assert.equal(d.cardCents.reduce((a, b) => a + b, 0), d.cardTotal);
+  // No two-column table when there's no separate card price, or after a part payment.
+  assert.equal(P.dualLines({ ...inv, cardFeeWaived: true }), null);
+  assert.equal(P.dualLines({ ...inv, cardPriceRate: 0 }), null);
+  assert.equal(P.dualLines({ ...inv, status: 'partial', payments: [{ amount: 100, creditAmount: 100, method: 'cash' }] }), null);
+});
+
+test('a cash receipt says what the cash price saved; a card, mixed or waived one does not', async () => {
+  const P = globalThis.FarriPricing;
+  const base = { status: 'paid', total: 260, cardPriceRate: 0.0375, items: [{ description: 'Full set', amount: 260 }] };
+  const cash = { ...base, payments: [{ amount: 260, creditAmount: 260, method: 'cash' }] };
+  assert.equal(P.cashSavingsCents(cash), 975);
+  assert.equal(P.cashSavingsText(cash), 'You saved $9.75 with the cash price (card price would have been $269.75).');
+  assert.equal(P.cashSavingsCents({ ...base, payments: [{ amount: 260, creditAmount: 260, method: 'zelle' }] }), 975);
+  assert.equal(P.cashSavingsCents({ ...base, payments: [{ amount: 269.75, creditAmount: 260, method: 'credit_card' }] }), 0);
+  assert.equal(P.cashSavingsCents({ ...base, payments: [{ amount: 100, creditAmount: 100, method: 'cash' }, { amount: 166, creditAmount: 160, method: 'credit_card' }] }), 0);
+  assert.equal(P.cashSavingsCents({ ...cash, cardFeeWaived: true }), 0);
+  assert.equal(P.cashSavingsCents({ ...cash, cardPriceRate: 0 }), 0);
+  assert.equal(P.cashSavingsCents({ ...cash, status: 'outstanding' }), 0);
+  // It shows on the customer's receipt page.
+  newInvoice('inv080', { ...cash });
+  const res = fakeRes();
+  await payPage({ query: { invoice: 'inv080' } }, res);
+  assert.ok(res.body.includes('You saved $9.75 with the cash price'));
+  // ...but not on a card receipt.
+  newInvoice('inv081', { ...base, payments: [{ amount: 269.75, creditAmount: 260, method: 'credit_card' }] });
+  const res2 = fakeRes();
+  await payPage({ query: { invoice: 'inv081' } }, res2);
+  assert.ok(!res2.body.includes('You saved'));
+});
+
 test('pages that belong to no farrier still show the FarriTech logo', async () => {
   const res = fakeRes();
   await payPage({ query: { invoice: 'doesNotExist01' } }, res);

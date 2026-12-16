@@ -5659,6 +5659,7 @@ async function disconnectStripe() {
     const res = await fetch('/api/stripe-payment', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'disconnect' }) });
     result = await res.json().catch(() => ({}));
   } catch (e) { /* offline or server unreachable */ }
+  // An unpaid invoice with a card price shows each line (and horse total) at both prices.
   if (!result.success) { showToast(result.error || 'Could not disconnect Stripe — try again', 'error'); return; }
   const suffix = '';
   state.userProfile = { ...(state.userProfile || {}), stripePublishableKey: '', stripeAccountName: '' };
@@ -5681,11 +5682,29 @@ function buildInvoiceEmail(inv, bizName, firstName, payUrl) {
   const prices = FarriPricing.dualPrices(inv);
   // Grouped by horse: a horse row, its services, then that horse's total.
   const td = 'padding:6px 8px;font-size:14px;color:#374151;';
-  const items = FarriPricing.groupItemsByHorse(FarriPricing.receiptItems(inv)).map(g =>
-    (g.label ? `<tr><td colspan="2" style="${td}font-weight:700;padding-top:10px;">${escapeHtml(g.label)}</td></tr>` : '')
-    + g.items.map(i => `<tr><td style="${td}${g.label ? 'padding-left:20px;' : ''}">${escapeHtml(i.description||i.name||'')}</td><td style="${td}text-align:right;">${FarriPricing.money(Math.round((i.amount||i.price||0) * 100))}</td></tr>`).join('')
-    + (g.label ? `<tr><td style="${td}padding-left:20px;font-weight:700;">${escapeHtml(g.label)} total</td><td style="${td}text-align:right;font-weight:700;">$${g.subtotal.toFixed(2)}</td></tr>` : '')
-  ).join('');
+  const dual = FarriPricing.dualLines(inv);
+  const cardTd = (cents, bold) => `<td style="${td}text-align:right;${bold ? 'font-weight:700;' : ''}">${FarriPricing.money(cents)}</td>`;
+  let items;
+  if (dual) {
+    const cashGroups = FarriPricing.groupItemsByHorse(dual.items);
+    const cardGroups = FarriPricing.groupItemsByHorse(dual.cardItems);
+    items = `<tr><th style="${td}text-align:left;color:#6b7280;font-size:12px;"></th><th style="${td}text-align:right;color:#6b7280;font-size:12px;">Card price</th><th style="${td}text-align:right;color:#6b7280;font-size:12px;">Cash price</th></tr>`
+      + cashGroups.map((g, gi) => {
+        const cg = cardGroups[gi];
+        return (g.label ? `<tr><td colspan="3" style="${td}font-weight:700;padding-top:10px;">${escapeHtml(g.label)}</td></tr>` : '')
+          + g.items.map((i, ii) => `<tr><td style="${td}${g.label ? 'padding-left:20px;' : ''}">${escapeHtml(i.description||i.name||'')}</td>${cardTd(Math.round((cg.items[ii].amount||0) * 100))}${cardTd(Math.round((i.amount||i.price||0) * 100))}</tr>`).join('')
+          + (g.label ? `<tr><td style="${td}padding-left:20px;font-weight:700;">${escapeHtml(g.label)} total</td>${cardTd(Math.round(cg.subtotal * 100), true)}${cardTd(Math.round(g.subtotal * 100), true)}</tr>` : '');
+      }).join('')
+      + `<tr style="border-top:1px solid #e2e8f0;"><td style="${td}font-weight:700;">Total</td>${cardTd(dual.cardTotal, true)}${cardTd(dual.cashTotal, true)}</tr>`;
+        ${savedText ? `<tr><td style="padding:4px 0;color:#6b7280;">Cash price</td><td>${savedText}</td></tr>` : ''}
+  } else {
+    items = FarriPricing.groupItemsByHorse(FarriPricing.receiptItems(inv)).map(g =>
+      (g.label ? `<tr><td colspan="2" style="${td}font-weight:700;padding-top:10px;">${escapeHtml(g.label)}</td></tr>` : '')
+      + g.items.map(i => `<tr><td style="${td}${g.label ? 'padding-left:20px;' : ''}">${escapeHtml(i.description||i.name||'')}</td><td style="${td}text-align:right;">${FarriPricing.money(Math.round((i.amount||i.price||0) * 100))}</td></tr>`).join('')
+      + (g.label ? `<tr><td style="${td}padding-left:20px;font-weight:700;">${escapeHtml(g.label)} total</td><td style="${td}text-align:right;font-weight:700;">$${g.subtotal.toFixed(2)}</td></tr>` : '')
+    ).join('');
+  }
+  const savedText = FarriPricing.cashSavingsText(inv);
   return `<!DOCTYPE html><html><head><meta charset="utf-8"></head>
 <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:600px;margin:0 auto;padding:20px;color:#333;">
   <div style="text-align:center;padding:28px;background-color:#1e40af;background:linear-gradient(135deg,#1a365d,#2563eb);border-radius:8px 8px 0 0;">

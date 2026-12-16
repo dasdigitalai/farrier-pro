@@ -131,6 +131,7 @@ async function receiptHtml(invoiceId) {
   <div class="sub">${dated ? escapeHtml(dated) : ''}${inv.customerName ? `${dated ? '<br>' : ''}Bill to: ${escapeHtml(inv.customerName)}` : ''}</div></div>
   ${status ? `<span class="badge" style="color:${status[1]};border-color:${status[1]}">${status[0]}</span>` : ''}</div>
   <table>${rows}${adjRow}<tr class="tot"><td>Total</td><td class="r">${escapeHtml(totalShown)}</td></tr>${payments}${refunds}${owed}</table>
+  ${P.cashSavingsText(inv) ? `<div class="sub" style="margin-top:.6rem">${escapeHtml(P.cashSavingsText(inv))}</div>` : ''}
 </div>`;
 }
 

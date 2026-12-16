@@ -933,12 +933,14 @@
       doc.text("HORSE", 48, y);
       doc.text("DESCRIPTION", 178, y);
       doc.text("QTY", pageW - 220, y, { align: "right" });
-      doc.text("UNIT PRICE", pageW - 140, y, { align: "right" });
-      doc.text("TOTAL", pageW - 48, y, { align: "right" });
+      // Unpaid invoice with a card price: line totals at both prices side by side.
+      const dual = FarriPricing.dualLines(invoice);
+      doc.text(dual ? "CARD PRICE" : "UNIT PRICE", pageW - 140, y, { align: "right" });
+      doc.text(dual ? "CASH PRICE" : "TOTAL", pageW - 48, y, { align: "right" });
       y += 6; doc.setLineWidth(1); doc.setDrawColor(0); doc.line(48, y, pageW - 48, y); y += 16;
       doc.setFont("helvetica", "normal"); doc.setFontSize(10);
       const items = Array.isArray(invoice.items) && invoice.items.length > 0 ? FarriPricing.receiptItems(invoice) : [{ description: safeText_(invoice.services || invoice.service || "Service"), quantity: 1, unitPrice: Number(invoice.total || invoice.amount || 0) }];
-      items.forEach(item => {
+      items.forEach((item, idx) => {
         const horseLabel = safeText_(FarriPricing.itemHorseLabel({ ...item, qty: 1 }));
         const desc = safeText_(item.description || item.name || "");
         const qty = Number(item.qty || item.quantity || 1);
@@ -954,8 +956,13 @@
         }
         const yD = pdfWrapText_(doc, desc, 178, top, pageW - 178 - 240, 14);
         doc.text(String(qty), pageW - 220, top, { align: "right" });
-        if (!(item.cardPriced && !item.cardUnitExact && qty > 1)) doc.text("$" + price.toFixed(2), pageW - 140, top, { align: "right" });
-        doc.text("$" + lineTotal.toFixed(2), pageW - 48, top, { align: "right" });
+        if (dual) {
+          doc.text(FarriPricing.money(dual.cardCents[idx]), pageW - 140, top, { align: "right" });
+          doc.text(FarriPricing.money(dual.cashCents[idx]), pageW - 48, top, { align: "right" });
+        } else {
+          if (!(item.cardPriced && !item.cardUnitExact && qty > 1)) doc.text("$" + price.toFixed(2), pageW - 140, top, { align: "right" });
+          doc.text("$" + lineTotal.toFixed(2), pageW - 48, top, { align: "right" });
+        }
         y = Math.max(yH, yD, top + 14) + 4;
       });
       y += 10; doc.setLineWidth(0.5); doc.setDrawColor(180); doc.line(pageW - 200, y, pageW - 48, y); y += 16;
@@ -970,8 +977,24 @@
         y += 20;
       }
       doc.setFont("helvetica", "bold"); doc.setFontSize(12);
-      doc.text(adjCents > 0 ? "TOTAL" : "TOTAL DUE", pageW - 200, y);
-      doc.text(adjCents > 0 ? FarriPricing.money(FarriPricing.toCents(invoice.total || invoice.amount) + adjCents) : "$" + Number(invoice.total || invoice.amount || 0).toFixed(2), pageW - 48, y, { align: "right" });
+      if (dual) {
+        doc.text("TOTAL DUE", 178, y);
+        doc.text(FarriPricing.money(dual.cardTotal), pageW - 140, y, { align: "right" });
+        doc.text(FarriPricing.money(dual.cashTotal), pageW - 48, y, { align: "right" });
+        y += 18;
+        doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+        doc.text("Card payments are charged the card price. The cash price applies to cash or check.", pageW - 48, y, { align: "right" });
+      } else {
+        doc.text(adjCents > 0 ? "TOTAL" : "TOTAL DUE", pageW - 200, y);
+        doc.text(adjCents > 0 ? FarriPricing.money(FarriPricing.toCents(invoice.total || invoice.amount) + adjCents) : "$" + Number(invoice.total || invoice.amount || 0).toFixed(2), pageW - 48, y, { align: "right" });
+      }
+      // Paid with cash, check, etc.: say what the cash price saved against the card price.
+      const savedText = FarriPricing.cashSavingsText(invoice);
+      if (savedText) {
+        y += 18;
+        doc.setFont("helvetica", "normal"); doc.setFontSize(10);
+        doc.text(savedText, pageW - 48, y, { align: "right" });
+      }
 
       // Footer: printed date + Powered by FarriTech
       const footerY = pageH - 38;
