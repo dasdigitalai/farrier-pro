@@ -1629,7 +1629,7 @@ const state = {
   currentHorse: null,
   customerHorses: [],   // horses for state.customer, populated by loadCustomerDetail()
   allHorses: [],        // every horse for this farrier, populated by loadAllHorses() — powers Find Horse
-  invoiceLines: [], // [{horseId, horseName, qty, note, services: [{serviceId, serviceName, price}]}] — one card per horse on screen-services
+  invoiceLines: [], // [{horseId, horseName, note, services: [{serviceId, serviceName, price, qty}]}] — one card per horse on screen-services
 };
 
 // ── NETWORK STATUS + WRITE QUEUE ──
@@ -3016,13 +3016,14 @@ async function loadCustomerDetail(c) {
 function emptyInvoiceLine() {
   // price is per horse; qty is how many horses it covers (see FarriPricing.lineAmount)
   // One card per horse; the farrier taps as many services as apply (shoes, pads,
-  // suspensory…). Each service keeps its own price and is saved as its own invoice item.
-  return { horseId: '', horseName: '', qty: 1, note: '', services: [] };
+  // suspensory…). Each service keeps its own price and quantity (× horses) and is saved
+  // as its own invoice item.
+  return { horseId: '', horseName: '', note: '', services: [] };
 }
 
 // Which horse an item or card is for, used to put saved items back on one card.
 function invoiceHorseKey(o) {
-  return [o.horseId || '', o.horseId ? '' : (o.horseName || ''), FarriPricing.itemQty(o), String(o.note || '').trim()].join('|');
+  return [o.horseId || '', o.horseId ? '' : (o.horseName || ''), String(o.note || '').trim()].join('|');
 }
 
 function startNewInvoice() {
@@ -3055,10 +3056,10 @@ function splitInvoiceItemsForEdit(items) {
     if (i.discount) { discount = { type: i.discount.type === 'amt' ? 'amt' : 'pct', value: Number(i.discount.value) || 0 }; return; }
     if (i.serviceId) {
       // Consecutive items for the same horse go back on one card.
-      const svc = { serviceId: i.serviceId, serviceName: i.description || '', price: FarriPricing.itemUnitPrice(i) };
+      const svc = { serviceId: i.serviceId, serviceName: i.description || '', price: FarriPricing.itemUnitPrice(i), qty: FarriPricing.itemQty(i) };
       const last = lines[lines.length - 1];
       if (last && invoiceHorseKey(last) === invoiceHorseKey(i)) { last.services.push(svc); return; }
-      lines.push({ horseId: i.horseId || '', horseName: i.horseName || '', qty: FarriPricing.itemQty(i), note: i.note || '', services: [svc] });
+      lines.push({ horseId: i.horseId || '', horseName: i.horseName || '', note: i.note || '', services: [svc] });
     } else {
       customs.push({ name: i.description || '', price: i.amount || 0 });
     }
@@ -3122,12 +3123,17 @@ function renderInvoiceLines() {
       </div>`;
     }).join('');
     const priceRows = line.services.map((x, k) => `
-      <div class="horse-svc-price-wrap show">
-        <span style="flex:1; font-weight:600; font-size:0.9rem;">${escapeHtml(x.serviceName)}</span>
-        <span style="font-weight:700; color:var(--text-muted);">$</span>
-        <input type="number" id="line-price-${idx}-${k}" min="0" step="0.01" inputmode="decimal" value="${x.price ? x.price.toFixed(2) : ''}" oninput="onLinePriceInput(${idx}, ${k})" aria-label="Price per horse" style="flex:none; width:110px;">
+      <div style="margin-top:8px;">
+        <div style="font-weight:600; font-size:0.9rem;">${escapeHtml(x.serviceName)}</div>
+        <div class="horse-svc-price-wrap show" style="margin-top:4px;">
+          <span style="font-weight:700; color:var(--text-muted);">$</span>
+          <input type="number" id="line-price-${idx}-${k}" min="0" step="0.01" inputmode="decimal" value="${x.price ? x.price.toFixed(2) : ''}" oninput="onLinePriceInput(${idx}, ${k})" aria-label="Price per horse" style="flex:1; min-width:0;">
+          <span style="font-weight:700; color:var(--text-muted);">×</span>
+          <input type="number" id="line-qty-${idx}-${k}" min="1" step="1" inputmode="numeric" value="${FarriPricing.itemQty(x)}" oninput="onLineQtyInput(${idx}, ${k})" onfocus="this.select()" aria-label="Number of horses" style="flex:none; width:72px; text-align:center;">
+        </div>
+        <div id="line-svc-total-${idx}-${k}" style="font-size:0.8rem; color:var(--text-muted); text-align:right; margin-top:2px;">${svcTotalText(x)}</div>
       </div>`).join('');
-    const isMultiple = line.horseName === FarriPricing.MULTIPLE_HORSES;
+    const isMultiple = lineHorseName(line) === FarriPricing.MULTIPLE_HORSES;
     return `
     <div class="horse-svc-card">
       <div style="display:flex; gap:8px; margin-bottom:8px;">
@@ -3141,10 +3147,6 @@ function renderInvoiceLines() {
       <div style="font-size:0.8rem; color:var(--text-muted); margin:4px 0 6px;">Tap every service for this horse</div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">${chips}</div>
       <div>${priceRows}</div>
-      <div id="line-qty-wrap-${idx}" style="display:${isMultiple ? 'flex' : 'none'}; align-items:center; gap:8px; margin-top:8px;">
-        <span style="font-weight:600; font-size:0.9rem; flex:1;">Number of horses</span>
-        <input type="number" id="line-qty-${idx}" min="1" step="1" inputmode="numeric" value="${line.qty || 1}" oninput="onLineQtyInput(${idx})" aria-label="Quantity" class="horse-svc-select" style="flex:none; width:84px;">
-      </div>
       <div id="line-note-wrap-${idx}" style="display:${isMultiple ? 'block' : 'none'}; margin-top:8px;">
         <input type="text" class="horse-svc-select" id="line-note-${idx}" placeholder="What are they? e.g. polo string, fronts only" autocomplete="off" oninput="onLineNoteInput(${idx})">
       </div>
@@ -3178,11 +3180,9 @@ function onLineHorseInput(idx) {
   if (exact.length === 1 && line && line.horseId !== exact[0].id) {
     line.horseId = exact[0].id;
     line.horseName = exact[0].name;
-    line.qty = 1; line.note = '';
-    document.getElementById(`line-qty-${idx}`).value = 1;
+    line.note = '';
     document.getElementById(`line-note-${idx}`).value = '';
     document.getElementById(`line-note-wrap-${idx}`).style.display = 'none';
-    document.getElementById(`line-qty-wrap-${idx}`).style.display = 'none';
     updateLineTotalHint(idx);
     updateServiceTotal();
   }
@@ -3206,8 +3206,9 @@ function selectLineHorse(idx, id, name) {
   line.horseName = name;
   document.getElementById(`line-horse-suggestions-${idx}`).style.display = 'none';
 
-  // The count and note are only for "Multiple horses" cards; anything else is one horse.
-  if (name !== FarriPricing.MULTIPLE_HORSES) { line.qty = 1; line.note = ''; }
+  // The note is only for "Multiple horses" cards. Quantities stay as typed: any service can
+  // be × N, with or without naming each horse.
+  if (name !== FarriPricing.MULTIPLE_HORSES) line.note = '';
 
   // Start a horse's empty card on its last main service (from its most recent invoice),
   // so a routine repeat visit is one tap. Tapping the chip again removes it.
@@ -3217,7 +3218,7 @@ function selectLineHorse(idx, id, name) {
     : (h?.lastServiceName ? state.services.findIndex(s => s.name === h.lastServiceName) : -1);
   if (h && svcIdx >= 0 && !line.services.length) {
     const svc = state.services[svcIdx];
-    line.services = [{ serviceId: svc.id || '', serviceName: svc.name, price: h.lastServicePrice ?? (svc.price || 0) }];
+    line.services = [{ serviceId: svc.id || '', serviceName: svc.name, price: h.lastServicePrice ?? (svc.price || 0), qty: 1 }];
   }
   renderInvoiceLines();
   updateServiceTotal();
@@ -3246,7 +3247,7 @@ function toggleLineService(idx, si) {
   if (!line || !svc) return;
   const k = line.services.findIndex(x => x.serviceName === svc.name);
   if (k >= 0) line.services.splice(k, 1);
-  else line.services.push({ serviceId: svc.id || '', serviceName: svc.name, price: svc.price || 0 });
+  else line.services.push({ serviceId: svc.id || '', serviceName: svc.name, price: svc.price || 0, qty: 1 });
   renderInvoiceLines();
   updateServiceTotal();
 }
@@ -3260,9 +3261,11 @@ function onLinePriceInput(idx, k) {
 }
 
 // Quantity is a whole number of horses, never below 1 (a blank box counts as 1 until typed over).
-function onLineQtyInput(idx) {
-  const n = Math.floor(parseFloat(document.getElementById(`line-qty-${idx}`).value));
-  state.invoiceLines[idx].qty = n >= 1 ? n : 1;
+function onLineQtyInput(idx, k) {
+  const x = state.invoiceLines[idx]?.services[k];
+  if (!x) return;
+  const n = Math.floor(parseFloat(document.getElementById(`line-qty-${idx}-${k}`).value));
+  x.qty = n >= 1 ? n : 1;
   updateLineTotalHint(idx);
   updateServiceTotal();
 }
@@ -3271,9 +3274,23 @@ function onLineNoteInput(idx) {
   state.invoiceLines[idx].note = document.getElementById(`line-note-${idx}`).value;
 }
 
-// What this card adds to the invoice (price per horse × horses on a Multiple card).
+// A card with no horse picked but a quantity over 1 (same service × N horses) is saved as
+// "Multiple horses", the same as picking that option, so receipts and reports treat it alike.
+function lineHorseName(line) {
+  if (line.horseId || line.horseName) return line.horseName || '';
+  return (line.services || []).some(x => FarriPricing.itemQty(x) > 1) ? FarriPricing.MULTIPLE_HORSES : '';
+}
+
+// What this card adds to the invoice: each service's price × its quantity.
 function lineServicesTotal(line) {
-  return (line.services || []).reduce((t, x) => t + FarriPricing.lineAmount(x.price, line.qty), 0);
+  return (line.services || []).reduce((t, x) => t + FarriPricing.lineAmount(x.price, x.qty), 0);
+}
+
+// "$150.00 each × 4 = $600.00" under a service whose quantity is more than 1.
+function svcTotalText(x) {
+  const n = FarriPricing.itemQty(x);
+  if (n < 2) return '';
+  return `${FarriPricing.money(Math.round((Number(x.price) || 0) * 100))} each × ${n} = ${FarriPricing.money(Math.round(FarriPricing.lineAmount(x.price, n) * 100))}`;
 }
 
 // "Star total: $395.00" at the foot of each card.
@@ -3281,7 +3298,13 @@ function updateLineTotalHint(idx) {
   const line = state.invoiceLines[idx];
   const el = document.getElementById(`line-total-hint-${idx}`);
   if (!line || !el) return;
-  const who = line.horseName === FarriPricing.MULTIPLE_HORSES ? `${line.qty} horses` : (line.horseName || 'General / Other');
+  line.services.forEach((x, k) => {
+    const t = document.getElementById(`line-svc-total-${idx}-${k}`);
+    if (t) t.textContent = svcTotalText(x);
+  });
+  const noteWrap = document.getElementById(`line-note-wrap-${idx}`);
+  if (noteWrap) noteWrap.style.display = lineHorseName(line) === FarriPricing.MULTIPLE_HORSES ? 'block' : 'none';
+  const who = lineHorseName(line) || 'General / Other';
   el.textContent = line.services.length ? `${who} total: ${FarriPricing.money(Math.round(lineServicesTotal(line) * 100))}` : '';
 }
 
@@ -3403,12 +3426,12 @@ function buildInvoiceItems() {
   // One item per service, in card order, so each horse's services stay together.
   const horseItems = (state.invoiceLines || []).flatMap(l => (l.services || []).map(x => ({
     description: x.serviceName,
-    amount: FarriPricing.lineAmount(x.price, l.qty), // line total (price per horse × qty)
-    qty: FarriPricing.itemQty(l),
+    amount: FarriPricing.lineAmount(x.price, x.qty), // line total (price per horse × qty)
+    qty: FarriPricing.itemQty(x),
     unitPrice: x.price || 0,
     horseId: l.horseId || '',
-    horseName: l.horseName || '',
-    ...(l.horseName === FarriPricing.MULTIPLE_HORSES && String(l.note || '').trim() ? { note: String(l.note).trim() } : {}),
+    horseName: lineHorseName(l),
+    ...(lineHorseName(l) === FarriPricing.MULTIPLE_HORSES && String(l.note || '').trim() ? { note: String(l.note).trim() } : {}),
     serviceId: x.serviceId || '',
   })));
   const customLineItems = state.customItems.map(ci => ({

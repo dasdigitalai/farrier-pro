@@ -614,6 +614,31 @@ test('card-price lines add up exactly to what was charged (rounding, discount li
   assert.equal(dLine.cardUnitExact, false);
 });
 
+test('a line of one service × several horses is billed price × qty on the pay link, both prices and the card charge', async () => {
+  newInvoice('inv076', { cardPriceRate: 0.0375, total: 640, invoiceNumber: '1043',
+    items: [
+      { description: 'All Fronts and Rears', horseName: 'Multiple horses', unitPrice: 150, qty: 4, amount: 600 },
+      { description: 'Trim', horseName: 'Bella', unitPrice: 40, qty: 1, amount: 40 },
+    ] });
+  const res = fakeRes();
+  await payPage({ query: { invoice: 'inv076' } }, res);
+  assert.equal(res.statusCode, 200);
+  for (const text of ['All Fronts and Rears', 'Multiple horses × 4', '$600.00', '$640.00', 'Pay by card $663.99'.replace('663.99', '664.00'), 'Pay by cash or check $640.00']) {
+    assert.ok(res.body.includes(text), `page should show ${text}`);
+  }
+  // The card price is the cash total plus the rate; the processor is charged exactly that.
+  const P = globalThis.FarriPricing;
+  const d = P.dualLines({ cardPriceRate: 0.0375, total: 640, status: 'outstanding', items: [
+    { description: 'All Fronts and Rears', horseName: 'Multiple horses', unitPrice: 150, qty: 4, amount: 600 },
+    { description: 'Trim', horseName: 'Bella', unitPrice: 40, qty: 1, amount: 40 } ] });
+  assert.equal(d.cashTotal, 64000);
+  assert.equal(d.cardTotal, P.cardCents(64000, 0.0375));
+  const go = fakeRes();
+  await payPage({ query: { invoice: 'inv076', go: '1' } }, go);
+  assert.equal(go.statusCode, 303);
+  assert.equal(kadima.forms.at(-1).amount, P.cardCents(64000, 0.0375) / 100);
+});
+
 test('a cash deposit then a card payment keeps cash-price lines and the adjustment line', () => {
   const P = globalThis.FarriPricing;
   const inv = { status: 'paid', total: 100, cardPriceRate: 0.0375, items: [{ description: 'Shoes', amount: 100 }],
