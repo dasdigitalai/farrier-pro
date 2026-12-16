@@ -1437,7 +1437,7 @@
         <input type="checkbox" id="set-card-pricing" style="width:18px;height:18px;flex-shrink:0;">
         Charge a card price
       </label>
-      <div class="field" style="margin-top:10px;"><label>Card price is this much more than cash (0–5%)</label><input type="number" id="set-card-price-rate" min="0" max="5" step="0.01" inputmode="decimal" placeholder="3"></div>
+      <div class="field" style="margin-top:10px;"><label>Card price is this much more than cash (0–<span id="set-card-price-max">5</span>%)</label><input type="number" id="set-card-price-rate" min="0" max="5" step="0.01" inputmode="decimal" placeholder="3"></div>
       <button class="btn-secondary" onclick="saveCardPricing()">Save Card Price</button>
     </div>
 
@@ -5266,6 +5266,8 @@ function loadSettingsScreen() {
   document.getElementById('set-sms-enabled').checked = Boolean(p.smsEnabled);
   document.getElementById('set-card-pricing').checked = p.cardPricingEnabled !== false;
   document.getElementById('set-card-price-rate').value = String(Math.round((p.cardPriceRate ?? FarriPricing.DEFAULT_CARD_PRICE_RATE) * 10000) / 100);
+  document.getElementById('set-card-price-rate').max = FarriPricing.MAX_CARD_PRICE_PERCENT;
+  document.getElementById('set-card-price-max').textContent = FarriPricing.MAX_CARD_PRICE_PERCENT;
 
   document.getElementById('set-stripe-pk').value = p.stripePublishableKey || '';
   // Saved secret keys stay on the server — the field only takes a new key to replace it.
@@ -5370,7 +5372,7 @@ function saveSettingsProfile() {
 function saveCardPricing() {
   const enabled = document.getElementById('set-card-pricing').checked;
   const percent = parseFloat(document.getElementById('set-card-price-rate').value);
-  if (enabled && !(percent >= 0 && percent <= 5)) { showToast('Card price must be between 0% and 5%', 'error'); return; }
+  if (enabled && !(percent >= 0 && percent <= FarriPricing.MAX_CARD_PRICE_PERCENT)) { showToast(`Card price must be between 0% and ${FarriPricing.MAX_CARD_PRICE_PERCENT}%`, 'error'); return; }
   const rate = Number.isFinite(percent) ? Math.round(percent * 100) / 10000 : FarriPricing.DEFAULT_CARD_PRICE_RATE;
   const suffix = netState.online ? '' : ' (will sync when back online)';
   state.userProfile = { ...(state.userProfile || {}), cardPricingEnabled: enabled, cardPriceRate: rate };

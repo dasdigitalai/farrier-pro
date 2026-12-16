@@ -15779,7 +15779,7 @@ useEffect(() => {
 
       const handleSave = async (e) => {
         e.preventDefault();
-        if (cardPriceEnabled && !cardPriceRateValid) { setError('Card price must be between 0% and 5%.'); return; }
+        if (cardPriceEnabled && !cardPriceRateValid) { setError(`Card price must be between 0% and ${FarriPricing.MAX_CARD_PRICE_PERCENT}%.`); return; }
         setLoading(true);
         setError('');
         setSuccessMessage('');
@@ -16035,7 +16035,7 @@ useEffect(() => {
                 <div style={{display:'flex', alignItems:'center', gap:'10px', marginTop:'0.75rem', flexWrap:'wrap'}}>
                   <input type="checkbox" id="cardPriceToggle" checked={Boolean(cardPriceEnabled)} onChange={(e)=>setCardPriceEnabled(e.target.checked)} style={{width:'18px',height:'18px'}} />
                   <label htmlFor="cardPriceToggle" style={{cursor:'pointer'}}>Card price (dual pricing): card payments are</label>
-                  <input type="number" min="0" max="5" step="0.01" value={cardPricePercent} disabled={!cardPriceEnabled}
+                  <input type="number" min="0" max={FarriPricing.MAX_CARD_PRICE_PERCENT} step="0.01" value={cardPricePercent} disabled={!cardPriceEnabled}
                     onChange={(e)=>setCardPricePercent(e.target.value)} style={{width:'80px'}} />
                   <span>% more than the cash or check price</span>
                 </div>
@@ -16043,7 +16043,7 @@ useEffect(() => {
                   <div style={{fontSize:'0.8rem', color:'var(--text-muted)', marginTop:'0.4rem', marginLeft:'28px'}}>
                     {cardPriceRateValid
                       ? <>New invoices show both prices, e.g. "Card price ${(150 * (1 + cardPriceRateValue)).toFixed(2)} / Cash or check $150.00". Existing invoices keep the price they were created with. You can waive the card price on any invoice.</>
-                      : <span style={{color:'#dc2626'}}>Enter a card price between 0% and 5%.</span>}
+                      : <span style={{color:'#dc2626'}}>Enter a card price between 0% and {FarriPricing.MAX_CARD_PRICE_PERCENT}%.</span>}
                   </div>
                 )}
               </div>

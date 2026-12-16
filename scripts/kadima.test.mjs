@@ -762,6 +762,14 @@ test('a cash payment shows no card details or authorization code on the receipt'
   assert.ok(res.body.includes('You saved'));
 });
 
+test('the card price cap is one value: 3.75% is allowed, anything above the cap falls back to the default', () => {
+  const P = globalThis.FarriPricing;
+  assert.equal(P.MAX_CARD_PRICE_PERCENT, P.MAX_CARD_PRICE_RATE * 100);
+  assert.equal(P.farrierCardPriceRate({ cardPriceRate: 0.0375 }), 0.0375);
+  assert.equal(P.farrierCardPriceRate({ cardPriceRate: P.MAX_CARD_PRICE_RATE + 0.01 }), P.DEFAULT_CARD_PRICE_RATE);
+  assert.equal(P.farrierCardPriceRate({ cardPricingEnabled: false, cardPriceRate: 0.0375 }), 0);
+});
+
 test('pages that belong to no farrier still show the FarriTech logo', async () => {
   const res = fakeRes();
   await payPage({ query: { invoice: 'doesNotExist01' } }, res);
