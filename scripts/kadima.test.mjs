@@ -543,7 +543,7 @@ test('a paid invoice\'s pay link shows the receipt: business, lines, total, card
   const res = fakeRes();
   await payPage({ query: { invoice: 'inv051' } }, res);
   for (const want of ['Invoice paid', 'Spatz Farrier Co', '100 Barn Rd, Wellington, FL 33414', '(561) 555-0199', 'tel:5615550199', 'shoes@spatzfarrier.com',
-    'https://cdn.example.com/spatz-logo.png', 'Invoice #1001', 'Bill to: Jane Smith', 'Full Set', 'Bella', 'Trim', 'Duke', '$230.00', 'Visa ending 1111', '>PAID<', 'Powered by FarriTech']) {
+    'https://cdn.example.com/spatz-logo.png', 'Invoice #1001', 'Bill to: Jane Smith', 'Full Set', 'Bella', 'Trim', 'Duke', '$230.00', 'Visa •••• 1111', '>PAID<', 'Powered by FarriTech']) {
     assert.ok(res.body.includes(want), `receipt should include ${want}`);
   }
   // The farrier's business is at the top, not FarriTech's logo.
@@ -564,21 +564,210 @@ test('a paid invoice\'s pay link shows the receipt: business, lines, total, card
 });
 
 
-test('a card-paid receipt totals the invoice at the card price so Total and Paid match', async () => {
+test('a card-paid receipt prints each line at its card price, with no adjustment line', async () => {
   const inv = newInvoice('inv052', { cardPriceRate: 0.0375, items: [{ description: 'Bar shoes', horseName: 'Test Horse', unitPrice: 1, qty: 1, amount: 1 }], total: 1 });
   const { ref } = await K.createKadimaPage(CREDS, 'inv052', inv);
   kadimaPayment(ref, { amount: 1.04 });
   await K.syncKadimaInvoice(CREDS, 'inv052');
   const res = fakeRes();
   await payPage({ query: { invoice: 'inv052' } }, res);
-  assert.match(res.body, /Bar shoes[\s\S]*\$1\.00[\s\S]*Card price adjustment[\s\S]*\$0\.04[\s\S]*Total<\/td><td class="r">\$1\.04[\s\S]*Paid[\s\S]*\$1\.04/);
-  // A cash-price payment gets no adjustment line.
+  assert.match(res.body, /Bar shoes[\s\S]*\$1\.04[\s\S]*Total<\/td><td class="r">\$1\.04[\s\S]*Paid[\s\S]*\$1\.04/);
+  assert.ok(!res.body.includes('Card price adjustment'));
+  assert.ok(!res.body.includes('$1.00'));
+  // The card payment shows the masked card, the transaction type and the authorization code.
+  assert.match(res.body, /Visa •••• 1111/);
+  assert.match(res.body, /Sale · Authorization code TAS821/);
+  assert.ok(res.body.includes('Paid at the card price. The lower cash price applies to cash or check payments.'));
+  // A cash-price payment keeps the cash-price lines and total.
   const cash = newInvoice('inv053', { cardPriceRate: 0.0375, items: [{ description: 'Trim', unitPrice: 1, qty: 1, amount: 1 }], total: 1, status: 'paid',
     payments: [{ amount: 1, creditAmount: 1, method: 'cash', date: new Date().toISOString() }] });
   const res2 = fakeRes();
   await payPage({ query: { invoice: 'inv053' } }, res2);
   assert.ok(!res2.body.includes('Card price adjustment'));
   assert.match(res2.body, /Total<\/td><td class="r">\$1\.00/);
+});
+
+test('card-price lines add up exactly to what was charged (rounding, discount line, quantity)', () => {
+  const P = globalThis.FarriPricing;
+  const paidByCard = (items, total, rate) => {
+    const charged = P.cardCents(P.toCents(total), rate);
+    return { status: 'paid', total, items, cardPriceRate: rate,
+      payments: [{ amount: charged / 100, creditAmount: total, method: 'credit_card' }] };
+  };
+  const sum = (list) => list.reduce((s, i) => s + P.toCents(i.amount), 0);
+  // $200 + $60 at 3.75% → $207.50 + $62.25 = $269.75
+  const a = paidByCard([{ description: 'Full set', amount: 200 }, { description: 'Trim', amount: 60 }], 260, 0.0375);
+  assert.deepEqual(P.cardPricedItems(a).map(i => i.amount), [207.5, 62.25]);
+  assert.equal(P.unlistedAdjustmentCents(a), 0);
+  // Awkward cents: the lines still sum to the charge, with leftovers on the largest line.
+  const b = paidByCard([{ description: 'A', amount: 33.33 }, { description: 'B', amount: 33.33 }, { description: 'C', amount: 33.34 }], 100, 0.0375);
+  assert.equal(sum(P.cardPricedItems(b)), P.cardCents(10000, 0.0375));
+  // A discount is a negative line and is scaled too.
+  const c = paidByCard([{ description: 'Full set', amount: 120 }, { description: 'Discount', amount: -20 }], 100, 0.0375);
+  const cLines = P.cardPricedItems(c);
+  assert.equal(sum(cLines), P.cardCents(10000, 0.0375));
+  assert.ok(cLines[1].amount < 0);
+  // Several horses on one line: the per-horse price is only flagged exact when it divides evenly.
+  const d = paidByCard([{ description: 'Trim', amount: 150, qty: 3, unitPrice: 50 }], 150, 0.0375);
+  const dLine = P.cardPricedItems(d)[0];
+  assert.equal(dLine.amount, 155.63);
+  assert.equal(dLine.cardUnitExact, false);
+});
+
+test('a cash deposit then a card payment keeps cash-price lines and the adjustment line', () => {
+  const P = globalThis.FarriPricing;
+  const inv = { status: 'paid', total: 100, cardPriceRate: 0.0375, items: [{ description: 'Shoes', amount: 100 }],
+    payments: [{ amount: 40, creditAmount: 40, method: 'cash' }, { amount: 62.25, creditAmount: 60, method: 'credit_card' }] };
+  assert.equal(P.cardPricedItems(inv), null);
+  assert.equal(P.receiptItems(inv)[0].amount, 100);
+  assert.equal(P.unlistedAdjustmentCents(inv), 225);
+  // Lines that don't add up to the total are never re-priced.
+  const odd = { status: 'paid', total: 100, cardPriceRate: 0.0375, items: [{ description: 'Shoes', amount: 90 }],
+    payments: [{ amount: 103.75, creditAmount: 100, method: 'credit_card' }] };
+  assert.equal(P.cardPricedItems(odd), null);
+});
+
+test('the pay link shows the card price and the cash price before any card form is made', async () => {
+  newInvoice('inv070', { cardPriceRate: 0.0375, total: 260, invoiceNumber: '1042',
+    items: [{ description: 'Full set', amount: 200, unitPrice: 200, qty: 1 }, { description: 'Trim', amount: 60, unitPrice: 60, qty: 1 }] });
+  const res = fakeRes();
+  await payPage({ query: { invoice: 'inv070' } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.location, '');
+  assert.equal(kadima.forms.length, 0, 'nothing is created at the processor yet');
+  for (const text of ['Card price', 'Cash price', '$207.50', '$62.25', '$269.75', '$200.00', '$60.00', '$260.00', 'Save $9.75', 'Pay by card $269.75', 'Pay by cash or check $260.00']) {
+    assert.ok(res.body.includes(text), `page should show ${text}`);
+  }
+  assert.ok(res.body.includes('/pay/inv070?go=1'));
+  // "Pay by card" goes on to the processor's form, charged the card price shown.
+  const go = fakeRes();
+  await payPage({ query: { invoice: 'inv070', go: '1' } }, go);
+  assert.equal(go.statusCode, 303);
+  assert.match(go.location, /kadimadashboard\.com/);
+  assert.equal(kadima.forms.length, 1);
+  assert.equal(kadima.forms[0].amount, 269.75);
+});
+
+test('the price page is skipped when there is no separate card price, and after a cancel', async () => {
+  // Card price waived on this invoice.
+  newInvoice('inv071', { cardPriceRate: 0.0375, cardFeeWaived: true, total: 100, items: [{ description: 'Trim', amount: 100, qty: 1 }] });
+  const waived = fakeRes();
+  await payPage({ query: { invoice: 'inv071' } }, waived);
+  assert.equal(waived.statusCode, 303);
+  // An invoice from before dual pricing.
+  newInvoice('inv072', { total: 100, items: [{ description: 'Trim', amount: 100, qty: 1 }] });
+  const old = fakeRes();
+  await payPage({ query: { invoice: 'inv072' } }, old);
+  assert.equal(old.statusCode, 303);
+  // Coming back after a cancel shows "Payment not completed", not the price page.
+  const inv = newInvoice('inv073', { cardPriceRate: 0.0375, total: 100, items: [{ description: 'Trim', amount: 100, qty: 1 }] });
+  await K.createKadimaPage(CREDS, 'inv073', inv);
+  const canceled = fakeRes();
+  await payPage({ query: { invoice: 'inv073', canceled: '1' } }, canceled);
+  assert.match(canceled.body, /Payment not completed/);
+});
+
+test('after a part payment the price page shows the balance at both prices, without line items', async () => {
+  newInvoice('inv074', { cardPriceRate: 0.0375, total: 260, status: 'partial', items: [{ description: 'Full set', amount: 260, qty: 1 }],
+    payments: [{ amount: 100, creditAmount: 100, method: 'cash', date: new Date().toISOString() }] });
+  const res = fakeRes();
+  await payPage({ query: { invoice: 'inv074' } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.ok(res.body.includes('Balance due'));
+  assert.ok(res.body.includes('$166.00'));
+  assert.ok(res.body.includes('$160.00'));
+  assert.ok(!res.body.includes('Full set'));
+});
+
+test('the price page tells the customer about Zelle and Venmo when the farrier takes them', async () => {
+  store.set(`farriers/${FARRIER}`, { businessName: 'Spatz Farrier Co', zelleVenmoNote: true, zelleContact: 'pay@spatz.example', venmoHandle: 'spatz' });
+  newInvoice('inv075', { cardPriceRate: 0.0375, total: 100, items: [{ description: 'Trim', amount: 100, qty: 1 }] });
+  const res = fakeRes();
+  await payPage({ query: { invoice: 'inv075' } }, res);
+  assert.ok(res.body.includes('Zelle or Venmo'));
+  assert.ok(res.body.includes('pay@spatz.example'));
+  assert.ok(res.body.includes('venmo.com/spatz'));
+  assert.ok(res.body.includes('Spatz Farrier Co'));
+});
+
+test('an unpaid invoice gets a line-by-line Card price / Cash price table that adds up at both prices', () => {
+  const P = globalThis.FarriPricing;
+  const inv = { status: 'outstanding', total: 260, cardPriceRate: 0.0375, items: [{ description: 'Full set', amount: 200 }, { description: 'Trim', amount: 60 }] };
+  const d = P.dualLines(inv);
+  assert.deepEqual(d.cashCents, [20000, 6000]);
+  assert.deepEqual(d.cardCents, [20750, 6225]);
+  assert.equal(d.cashTotal, 26000);
+  assert.equal(d.cardTotal, 26975);
+  assert.equal(d.cardCents.reduce((a, b) => a + b, 0), d.cardTotal);
+  // No two-column table when there's no separate card price, or after a part payment.
+  assert.equal(P.dualLines({ ...inv, cardFeeWaived: true }), null);
+  assert.equal(P.dualLines({ ...inv, cardPriceRate: 0 }), null);
+  assert.equal(P.dualLines({ ...inv, status: 'partial', payments: [{ amount: 100, creditAmount: 100, method: 'cash' }] }), null);
+});
+
+test('a cash receipt says what the cash price saved; a card, mixed or waived one does not', async () => {
+  const P = globalThis.FarriPricing;
+  const base = { status: 'paid', total: 260, cardPriceRate: 0.0375, items: [{ description: 'Full set', amount: 260 }] };
+  const cash = { ...base, payments: [{ amount: 260, creditAmount: 260, method: 'cash' }] };
+  assert.equal(P.cashSavingsCents(cash), 975);
+  assert.equal(P.cashSavingsText(cash), 'You saved $9.75 with the cash price (card price would have been $269.75).');
+  assert.equal(P.cashSavingsCents({ ...base, payments: [{ amount: 260, creditAmount: 260, method: 'zelle' }] }), 975);
+  assert.equal(P.cashSavingsCents({ ...base, payments: [{ amount: 269.75, creditAmount: 260, method: 'credit_card' }] }), 0);
+  assert.equal(P.cashSavingsCents({ ...base, payments: [{ amount: 100, creditAmount: 100, method: 'cash' }, { amount: 166, creditAmount: 160, method: 'credit_card' }] }), 0);
+  assert.equal(P.cashSavingsCents({ ...cash, cardFeeWaived: true }), 0);
+  assert.equal(P.cashSavingsCents({ ...cash, cardPriceRate: 0 }), 0);
+  assert.equal(P.cashSavingsCents({ ...cash, status: 'outstanding' }), 0);
+  // It shows on the customer's receipt page.
+  newInvoice('inv080', { ...cash });
+  const res = fakeRes();
+  await payPage({ query: { invoice: 'inv080' } }, res);
+  assert.ok(res.body.includes('You saved $9.75 with the cash price'));
+  // ...but not on a card receipt.
+  newInvoice('inv081', { ...base, payments: [{ amount: 269.75, creditAmount: 260, method: 'credit_card' }] });
+  const res2 = fakeRes();
+  await payPage({ query: { invoice: 'inv081' } }, res2);
+  assert.ok(!res2.body.includes('You saved'));
+});
+
+test('Stripe card payments save the authorization code so the receipt can print it', async () => {
+  const IP = await import('../api/_lib/invoice-payments.js');
+  const fakeStripe = (card) => ({ charges: { list: async () => ({ data: [{ payment_method_details: { card } }] }) } });
+  const withCode = await IP.cardDetails(fakeStripe({ brand: 'visa', last4: '4242', authorization_code: '123456' }), 'pi_1');
+  assert.deepEqual(withCode, { last4: '4242', brand: 'Visa', authCode: '123456' });
+  assert.deepEqual(IP.stripeProcessorDetails(withCode), { processor: 'stripe', approvalCode: '123456' });
+  // Stripe doesn't always send one: nothing is invented.
+  const without = await IP.cardDetails(fakeStripe({ brand: 'mastercard', last4: '4444' }), 'pi_2');
+  assert.equal(without.authCode, '');
+  assert.equal(IP.stripeProcessorDetails(without), null);
+  assert.deepEqual(await IP.cardDetails({ charges: { list: async () => { throw new Error('boom'); } } }, 'pi_3'), { last4: '', brand: 'Card', authCode: '' });
+  // Recorded on the invoice's payment, and shown on the receipt page.
+  newInvoice('inv090', { cardPriceRate: 0.0375, total: 100, items: [{ description: 'Trim', amount: 100, qty: 1 }] });
+  await IP.applyPayment('inv090', { paymentId: 'pi_9', method: 'card_link', amountCents: 10375, creditCents: 10000, source: 'stripe',
+    paymentIntentId: 'pi_9', last4: '4242', brand: 'Visa', processorDetails: IP.stripeProcessorDetails(withCode) });
+  assert.equal(get('invoices/inv090').payments[0].approvalCode, '123456');
+  const res = fakeRes();
+  await payPage({ query: { invoice: 'inv090' } }, res);
+  assert.match(res.body, /Visa •••• 4242/);
+  assert.match(res.body, /Sale · Authorization code 123456/);
+});
+
+test('a cash payment shows no card details or authorization code on the receipt', async () => {
+  newInvoice('inv091', { cardPriceRate: 0.0375, total: 100, status: 'paid', items: [{ description: 'Trim', amount: 100, qty: 1 }],
+    payments: [{ amount: 100, creditAmount: 100, method: 'cash', memo: 'Cash', date: '2026-12-16T15:00:00Z' }] });
+  const res = fakeRes();
+  await payPage({ query: { invoice: 'inv091' } }, res);
+  assert.ok(!res.body.includes('Authorization code'));
+  assert.ok(!res.body.includes('Sale'));
+  assert.ok(!res.body.includes('Paid at the card price'));
+  assert.ok(res.body.includes('You saved'));
+});
+
+test('the card price cap is one value: 3.75% is allowed, anything above the cap falls back to the default', () => {
+  const P = globalThis.FarriPricing;
+  assert.equal(P.MAX_CARD_PRICE_PERCENT, P.MAX_CARD_PRICE_RATE * 100);
+  assert.equal(P.farrierCardPriceRate({ cardPriceRate: 0.0375 }), 0.0375);
+  assert.equal(P.farrierCardPriceRate({ cardPriceRate: P.MAX_CARD_PRICE_RATE + 0.01 }), P.DEFAULT_CARD_PRICE_RATE);
+  assert.equal(P.farrierCardPriceRate({ cardPricingEnabled: false, cardPriceRate: 0.0375 }), 0);
 });
 
 test('pages that belong to no farrier still show the FarriTech logo', async () => {

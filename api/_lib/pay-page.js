@@ -76,6 +76,12 @@ function page(res, status, title, message, extra = '') {
   .rcpt td { padding:.45rem 0; border-bottom:1px solid rgba(100,116,139,.15); vertical-align:top; }
   .rcpt td.r { text-align:right; white-space:nowrap; padding-left:.75rem; }
   .rcpt tr.tot td { font-weight:700; }
+  .rcpt th { font-size:.7rem; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); text-align:right; padding:0 0 .35rem .75rem; border-bottom:1px solid rgba(100,116,139,.25); }
+  .rcpt th:first-child { text-align:left; padding-left:0; }
+  .opt { margin-top:1rem; border:2px solid rgba(100,116,139,.3); border-radius:10px; padding:14px; text-align:center; }
+  .opt .oh { font-weight:700; } .opt p { margin:.35rem 0 0; font-size:.85rem; }
+  a.btn.alt { background:#008CFF; }
+  .fine { margin-top:1rem; font-size:.78rem; color:var(--muted); line-height:1.45; text-align:left; }
   body.embed { padding:8px; } body.embed .card { margin:0 auto; box-shadow:none; padding:20px 16px; }
 </style></head><body${res._embed ? ' class="embed"' : ''}><div class="card">${brandHeader(res._brand)}<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>${extra}<div class="foot">Powered by FarriTech</div></div></body></html>`);
 }
@@ -95,25 +101,35 @@ async function receiptHtml(invoiceId) {
   const farrier = await getDoc(`farriers/${inv.farrierId}`).catch(() => null);
   const tz = farrier?.timezone || farrier?.timeZone;
   const dated = fmtDate(inv.date || inv.createdAt, tz);
-  const items = Array.isArray(inv.items) ? inv.items : [];
+  // Paid entirely by card: each line is shown at its card price, so the lines add up to what was charged.
+  const items = P.receiptItems(inv);
   const rows = items.map((item) => {
     let svc = String(item?.serviceNameSnapshot || item?.description || 'Service').trim();
     if (svc === 'Custom Service (enter manually)') svc = 'Custom Service';
     const horse = P.itemHorseLabel(item);
     const qty = P.itemQty(item);
     const unit = P.itemUnitPrice(item);
-    const line = P.lineAmount(unit, qty);
-    return `<tr><td>${escapeHtml(svc)}${horse ? `<div class="sub">${escapeHtml(horse)}</div>` : ''}${qty > 1 ? `<div class="sub">${horse.includes('×') ? `${escapeHtml(dollars(unit))} each` : `${qty} × ${escapeHtml(dollars(unit))}`}</div>` : ''}</td><td class="r">${escapeHtml(dollars(line))}</td></tr>`;
+    const line = item.cardPriced ? Number(item.amount) : P.lineAmount(unit, qty);
+    const showUnit = qty > 1 && (!item.cardPriced || item.cardUnitExact);
+    return `<tr><td>${escapeHtml(svc)}${horse ? `<div class="sub">${escapeHtml(horse)}</div>` : ''}${showUnit ? `<div class="sub">${horse.includes('×') ? `${escapeHtml(dollars(unit))} each` : `${qty} × ${escapeHtml(dollars(unit))}`}</div>` : ''}</td><td class="r">${escapeHtml(dollars(line))}</td></tr>`;
   }).join('');
-  const payments = (Array.isArray(inv.payments) ? inv.payments : []).map(p =>
-    `<tr><td>Paid ${escapeHtml(fmtDate(p.date, tz))}<div class="sub">${escapeHtml(p.memo || p.method || '')}</div></td><td class="r">${escapeHtml(dollars(p.amount))}</td></tr>`).join('');
+  // Each payment: date, the masked card ("Visa •••• 4242") or the method, and for a card payment the
+  // transaction type and the network's authorization code when there is one.
+  const payments = (Array.isArray(inv.payments) ? inv.payments : []).map((p) => {
+    const isCard = p.method === 'credit_card' || P.isCardMethod(p.method);
+    const m = String(p.memo || '').match(/^(.+) ending (\d{4})$/);
+    const detail = m ? `${m[1]} •••• ${m[2]}` : String(p.memo || p.method || '');
+    const ref = isCard ? ['Sale', p.approvalCode ? `Authorization code ${p.approvalCode}` : ''].filter(Boolean).join(' · ') : '';
+    return `<tr><td>Paid ${escapeHtml(fmtDate(p.date, tz))}<div class="sub">${escapeHtml(detail)}</div>${ref ? `<div class="sub">${escapeHtml(ref)}</div>` : ''}</td><td class="r">${escapeHtml(dollars(p.amount))}</td></tr>`;
+  }).join('');
   const refunds = (Array.isArray(inv.refunds) ? inv.refunds : []).map(r =>
     `<tr><td>Refunded ${escapeHtml(fmtDate(r.date, tz))}</td><td class="r">−${escapeHtml(dollars(r.amount))}</td></tr>`).join('');
   const status = inv.status === 'refunded' ? ['REFUNDED', '#b45309'] : inv.status === 'paid' ? ['PAID', '#059669'] : inv.status === 'partial' ? ['PARTIALLY PAID', '#b45309'] : null;
-  // Paid by card at the card price: show the extra as its own line and total the invoice at what
-  // was charged, so Total and Paid match.
+  // Total the invoice at what was charged, so Total and Paid match. After a card-only payment the lines
+  // above already carry the card price; only a cash + card mix still needs the extra as its own line.
   const adjCents = P.cardAdjustmentCents(inv);
-  const adjRow = adjCents > 0 ? `<tr><td>Card price adjustment</td><td class="r">${escapeHtml(P.money(adjCents))}</td></tr>` : '';
+  const lineAdjCents = P.unlistedAdjustmentCents(inv);
+  const adjRow = lineAdjCents > 0 ? `<tr><td>Card price adjustment</td><td class="r">${escapeHtml(P.money(lineAdjCents))}</td></tr>` : '';
   const totalShown = adjCents > 0 ? P.money(P.toCents(inv.total) + adjCents) : dollars(inv.total);
   const owed = Number(inv.balanceDue) > 0 && inv.status !== 'paid' && inv.status !== 'refunded'
     ? `<tr class="tot"><td>Balance due</td><td class="r">${escapeHtml(dollars(inv.balanceDue))}</td></tr>` : '';
@@ -122,12 +138,51 @@ async function receiptHtml(invoiceId) {
   <div class="sub">${dated ? escapeHtml(dated) : ''}${inv.customerName ? `${dated ? '<br>' : ''}Bill to: ${escapeHtml(inv.customerName)}` : ''}</div></div>
   ${status ? `<span class="badge" style="color:${status[1]};border-color:${status[1]}">${status[0]}</span>` : ''}</div>
   <table>${rows}${adjRow}<tr class="tot"><td>Total</td><td class="r">${escapeHtml(totalShown)}</td></tr>${payments}${refunds}${owed}</table>
+  ${P.cashSavingsText(inv) || P.cardPriceNote(inv) ? `<div class="sub" style="margin-top:.6rem">${escapeHtml(P.cashSavingsText(inv) || P.cardPriceNote(inv))}</div>` : ''}
 </div>`;
 }
 
 // "Payment received" / "Invoice paid" with the receipt underneath.
 async function paidPage(res, invoiceId, title, message) {
   return page(res, 200, title, message, await receiptHtml(invoiceId).catch(() => ''));
+}
+
+// ── Both prices, before the card form ──
+// When the invoice has a card price (dual pricing), the pay link opens this page first, so the customer
+// sees the card price and the cash price before they authorize anything. "Pay by card" goes on to the
+// processor's form (same link with ?go=1). Nothing is created at the processor until then. Invoices
+// without a separate card price (waived, or from before dual pricing) go straight to the form.
+// Coming back from a processor (or after a cancel) never lands here: those links are handled first.
+const showsPriceChoice = (req, invoice) => !req.query?.go && !req.query?.canceled && P.dualPrices(invoice).card !== null;
+
+async function priceChoicePage(res, invoiceId, invoice) {
+  const { cash, card } = P.dualPrices(invoice);
+  const number = invoice.invoiceNumber || '';
+  const farrier = await getDoc(`farriers/${invoice.farrierId}`).catch(() => null);
+  const lines = P.openCardPricedItems(invoice);
+  const cashItems = Array.isArray(invoice.items) ? invoice.items : [];
+  const rows = (lines || []).map((item, i) => {
+    let svc = String(item?.serviceNameSnapshot || item?.description || 'Service').trim();
+    if (svc === 'Custom Service (enter manually)') svc = 'Custom Service';
+    const horse = P.itemHorseLabel(item);
+    return `<tr><td>${escapeHtml(svc)}${horse ? `<div class="sub">${escapeHtml(horse)}</div>` : ''}</td><td class="r">${escapeHtml(P.money(P.toCents(item.amount)))}</td><td class="r">${escapeHtml(P.money(P.itemCashCents(cashItems[i])))}</td></tr>`;
+  }).join('');
+  const label = lines ? 'Total' : 'Balance due';
+  const zv = !!farrier?.zelleVenmoNote;
+  const alt = P.altPayNote(farrier);
+  const venmo = P.venmoPayUrl(farrier, invoice);
+  const who = res._brand?.name ? escapeHtml(res._brand.name) : 'your farrier';
+  const extra = `<div class="rcpt"><table>
+    <tr><th></th><th>Card price</th><th>Cash price</th></tr>${rows}
+    <tr class="tot"><td>${label}</td><td class="r">${escapeHtml(P.money(card))}</td><td class="r">${escapeHtml(P.money(cash))}</td></tr>
+  </table></div>
+  <a class="btn" href="/pay/${encodeURIComponent(invoiceId)}?go=1">Pay by card ${escapeHtml(P.money(card))}</a>
+  <div class="opt"><div class="oh">Pay by cash or check ${escapeHtml(P.money(cash))}</div>
+    <p>Save ${escapeHtml(P.money(card - cash))}. Pay ${who} directly.</p>
+    ${alt ? `<p>${escapeHtml(alt)}</p>` : ''}
+    ${venmo ? `<a class="btn alt" href="${escapeHtml(venmo)}">Pay ${escapeHtml(P.money(cash))} with Venmo</a>` : ''}</div>
+  <div class="fine">Card payments are charged the card price. The lower cash price applies when you pay by cash or check${zv ? ', Zelle or Venmo' : ''}.</div>`;
+  return page(res, 200, `Invoice #${number}`, "Choose how you'd like to pay.", extra);
 }
 
 export async function payPage(req, res) {
@@ -171,6 +226,7 @@ export async function payPage(req, res) {
     const stripe = new Stripe(key);
     const expected = P.getChargeCents(invoice, 'card_link');
     if (expected <= 0) return page(res, 200, 'Nothing owed', `There's no balance due on Invoice #${number}.`);
+    if (showsPriceChoice(req, invoice)) return await priceChoicePage(res, invoiceId, invoice);
 
     // Reuse the open session if it's still for the right amount.
     if (invoice.checkoutSessionId) {
@@ -237,6 +293,7 @@ async function iposPayPage(req, res, invoiceId, invoice, creds) {
   const expected = P.getChargeCents(invoice, 'card_link');
   if (expected <= 0) return page(res, 200, "Nothing owed", `There's no balance due on Invoice #${number}.`);
   if (req.query?.canceled) return page(res, 200, 'Payment not completed', `Your payment for Invoice #${number} wasn't completed.`, retry(expected));
+  if (showsPriceChoice(req, invoice)) return await priceChoicePage(res, invoiceId, invoice);
 
   res.setHeader('Cache-Control', 'no-store');
   const open = reusableIposPage(invoice, expected);
@@ -288,6 +345,7 @@ async function kadimaPayPage(req, res, invoiceId, invoice, creds) {
   const expected = P.getChargeCents(invoice, 'card_link');
   if (expected <= 0) return page(res, 200, 'Nothing owed', `There's no balance due on Invoice #${number}.`);
   if (req.query?.canceled) return page(res, 200, 'Payment not completed', `Your payment for Invoice #${number} wasn't completed.`, retry(expected));
+  if (showsPriceChoice(req, invoice)) return await priceChoicePage(res, invoiceId, invoice);
 
   res.setHeader('Cache-Control', 'no-store');
   try {

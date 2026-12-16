@@ -1437,7 +1437,7 @@
         <input type="checkbox" id="set-card-pricing" style="width:18px;height:18px;flex-shrink:0;">
         Charge a card price
       </label>
-      <div class="field" style="margin-top:10px;"><label>Card price is this much more than cash (0–5%)</label><input type="number" id="set-card-price-rate" min="0" max="5" step="0.01" inputmode="decimal" placeholder="3"></div>
+      <div class="field" style="margin-top:10px;"><label>Card price is this much more than cash (0–<span id="set-card-price-max">5</span>%)</label><input type="number" id="set-card-price-rate" min="0" max="5" step="0.01" inputmode="decimal" placeholder="3"></div>
       <button class="btn-secondary" onclick="saveCardPricing()">Save Card Price</button>
     </div>
 
@@ -3044,11 +3044,6 @@ function startNewInvoice() {
   goTo('screen-services');
 }
 
-// Which feet a service on a horse covers: '' = all four, 'front' or 'rear'.
-// Saved on the item as `position`, and shown in its description: "Pads & Packing (Front)".
-const INVOICE_POSITIONS = ['front', 'rear'];
-function positionLabel(pos) { return pos === 'front' ? 'Front' : pos === 'rear' ? 'Rear' : ''; }
-
 // Splits a saved invoice's flat items[] back into the two shapes the services screen
 // edits separately: catalog-service lines (identified by a saved serviceId) vs.
 // free-typed custom items. Mirrors how buildInvoiceItems() flattens them on save.
@@ -3060,10 +3055,7 @@ function splitInvoiceItemsForEdit(items) {
     if (i.discount) { discount = { type: i.discount.type === 'amt' ? 'amt' : 'pct', value: Number(i.discount.value) || 0 }; return; }
     if (i.serviceId) {
       // Consecutive items for the same horse go back on one card.
-      const position = INVOICE_POSITIONS.includes(i.position) ? i.position : '';
-      const suffix = position ? ` (${positionLabel(position)})` : '';
-      const desc = i.description || '';
-      const svc = { serviceId: i.serviceId, serviceName: suffix && desc.endsWith(suffix) ? desc.slice(0, -suffix.length) : desc, price: FarriPricing.itemUnitPrice(i), position };
+      const svc = { serviceId: i.serviceId, serviceName: i.description || '', price: FarriPricing.itemUnitPrice(i) };
       const last = lines[lines.length - 1];
       if (last && invoiceHorseKey(last) === invoiceHorseKey(i)) { last.services.push(svc); return; }
       lines.push({ horseId: i.horseId || '', horseName: i.horseName || '', qty: FarriPricing.itemQty(i), note: i.note || '', services: [svc] });
@@ -3129,16 +3121,11 @@ function renderInvoiceLines() {
         <div class="service-chip-price">$${(svc.price || 0).toFixed(2)}</div>
       </div>`;
     }).join('');
-    const posBtn = (k, x, pos, label) => `<button type="button" onclick="setLineServicePosition(${idx}, ${k}, '${pos}')"
-        style="flex:1; padding:6px 0; border-radius:6px; font-weight:700; font-size:0.8rem; cursor:pointer; border:2px solid ${(x.position || '') === pos ? 'var(--blue)' : 'var(--border)'}; background:${(x.position || '') === pos ? '#EBF4FF' : 'var(--surface)'}; color:${(x.position || '') === pos ? 'var(--blue)' : 'var(--text-muted)'};">${label}</button>`;
     const priceRows = line.services.map((x, k) => `
       <div class="horse-svc-price-wrap show">
         <span style="flex:1; font-weight:600; font-size:0.9rem;">${escapeHtml(x.serviceName)}</span>
         <span style="font-weight:700; color:var(--text-muted);">$</span>
         <input type="number" id="line-price-${idx}-${k}" min="0" step="0.01" inputmode="decimal" value="${x.price ? x.price.toFixed(2) : ''}" oninput="onLinePriceInput(${idx}, ${k})" aria-label="Price per horse" style="flex:none; width:110px;">
-      </div>
-      <div style="display:flex; gap:6px; margin-top:4px;">
-        ${posBtn(k, x, '', 'All')}${posBtn(k, x, 'front', 'Front')}${posBtn(k, x, 'rear', 'Rear')}
       </div>`).join('');
     const isMultiple = line.horseName === FarriPricing.MULTIPLE_HORSES;
     return `
@@ -3262,13 +3249,6 @@ function toggleLineService(idx, si) {
   else line.services.push({ serviceId: svc.id || '', serviceName: svc.name, price: svc.price || 0 });
   renderInvoiceLines();
   updateServiceTotal();
-}
-
-function setLineServicePosition(idx, k, pos) {
-  const x = state.invoiceLines[idx]?.services[k];
-  if (!x) return;
-  x.position = INVOICE_POSITIONS.includes(pos) ? pos : '';
-  renderInvoiceLines();
 }
 
 function onLinePriceInput(idx, k) {
@@ -3422,7 +3402,7 @@ function renderCustomItems() {
 function buildInvoiceItems() {
   // One item per service, in card order, so each horse's services stay together.
   const horseItems = (state.invoiceLines || []).flatMap(l => (l.services || []).map(x => ({
-    description: x.serviceName + (x.position ? ` (${positionLabel(x.position)})` : ''),
+    description: x.serviceName,
     amount: FarriPricing.lineAmount(x.price, l.qty), // line total (price per horse × qty)
     qty: FarriPricing.itemQty(l),
     unitPrice: x.price || 0,
@@ -3430,7 +3410,6 @@ function buildInvoiceItems() {
     horseName: l.horseName || '',
     ...(l.horseName === FarriPricing.MULTIPLE_HORSES && String(l.note || '').trim() ? { note: String(l.note).trim() } : {}),
     serviceId: x.serviceId || '',
-    ...(x.position ? { position: x.position } : {}),
   })));
   const customLineItems = state.customItems.map(ci => ({
     description: ci.name,
@@ -5287,6 +5266,8 @@ function loadSettingsScreen() {
   document.getElementById('set-sms-enabled').checked = Boolean(p.smsEnabled);
   document.getElementById('set-card-pricing').checked = p.cardPricingEnabled !== false;
   document.getElementById('set-card-price-rate').value = String(Math.round((p.cardPriceRate ?? FarriPricing.DEFAULT_CARD_PRICE_RATE) * 10000) / 100);
+  document.getElementById('set-card-price-rate').max = FarriPricing.MAX_CARD_PRICE_PERCENT;
+  document.getElementById('set-card-price-max').textContent = FarriPricing.MAX_CARD_PRICE_PERCENT;
 
   document.getElementById('set-stripe-pk').value = p.stripePublishableKey || '';
   // Saved secret keys stay on the server — the field only takes a new key to replace it.
@@ -5391,7 +5372,7 @@ function saveSettingsProfile() {
 function saveCardPricing() {
   const enabled = document.getElementById('set-card-pricing').checked;
   const percent = parseFloat(document.getElementById('set-card-price-rate').value);
-  if (enabled && !(percent >= 0 && percent <= 5)) { showToast('Card price must be between 0% and 5%', 'error'); return; }
+  if (enabled && !(percent >= 0 && percent <= FarriPricing.MAX_CARD_PRICE_PERCENT)) { showToast(`Card price must be between 0% and ${FarriPricing.MAX_CARD_PRICE_PERCENT}%`, 'error'); return; }
   const rate = Number.isFinite(percent) ? Math.round(percent * 100) / 10000 : FarriPricing.DEFAULT_CARD_PRICE_RATE;
   const suffix = netState.online ? '' : ' (will sync when back online)';
   state.userProfile = { ...(state.userProfile || {}), cardPricingEnabled: enabled, cardPriceRate: rate };
@@ -5680,12 +5661,30 @@ function buildInvoiceEmail(inv, bizName, firstName, payUrl) {
   const total = ((FarriPricing.toCents(inv.total) + adjCents) / 100).toFixed(2);
   const prices = FarriPricing.dualPrices(inv);
   // Grouped by horse: a horse row, its services, then that horse's total.
+  // An unpaid invoice with a card price shows each line (and horse total) at both prices.
   const td = 'padding:6px 8px;font-size:14px;color:#374151;';
-  const items = FarriPricing.groupItemsByHorse(inv.items || []).map(g =>
-    (g.label ? `<tr><td colspan="2" style="${td}font-weight:700;padding-top:10px;">${escapeHtml(g.label)}</td></tr>` : '')
-    + g.items.map(i => `<tr><td style="${td}${g.label ? 'padding-left:20px;' : ''}">${escapeHtml(i.description||i.name||'')}</td><td style="${td}text-align:right;">${FarriPricing.money(Math.round((i.amount||i.price||0) * 100))}</td></tr>`).join('')
-    + (g.label ? `<tr><td style="${td}padding-left:20px;font-weight:700;">${escapeHtml(g.label)} total</td><td style="${td}text-align:right;font-weight:700;">$${g.subtotal.toFixed(2)}</td></tr>` : '')
-  ).join('');
+  const dual = FarriPricing.dualLines(inv);
+  const cardTd = (cents, bold) => `<td style="${td}text-align:right;${bold ? 'font-weight:700;' : ''}">${FarriPricing.money(cents)}</td>`;
+  let items;
+  if (dual) {
+    const cashGroups = FarriPricing.groupItemsByHorse(dual.items);
+    const cardGroups = FarriPricing.groupItemsByHorse(dual.cardItems);
+    items = `<tr><th style="${td}text-align:left;color:#6b7280;font-size:12px;"></th><th style="${td}text-align:right;color:#6b7280;font-size:12px;">Card price</th><th style="${td}text-align:right;color:#6b7280;font-size:12px;">Cash price</th></tr>`
+      + cashGroups.map((g, gi) => {
+        const cg = cardGroups[gi];
+        return (g.label ? `<tr><td colspan="3" style="${td}font-weight:700;padding-top:10px;">${escapeHtml(g.label)}</td></tr>` : '')
+          + g.items.map((i, ii) => `<tr><td style="${td}${g.label ? 'padding-left:20px;' : ''}">${escapeHtml(i.description||i.name||'')}</td>${cardTd(Math.round((cg.items[ii].amount||0) * 100))}${cardTd(Math.round((i.amount||i.price||0) * 100))}</tr>`).join('')
+          + (g.label ? `<tr><td style="${td}padding-left:20px;font-weight:700;">${escapeHtml(g.label)} total</td>${cardTd(Math.round(cg.subtotal * 100), true)}${cardTd(Math.round(g.subtotal * 100), true)}</tr>` : '');
+      }).join('')
+      + `<tr style="border-top:1px solid #e2e8f0;"><td style="${td}font-weight:700;">Total</td>${cardTd(dual.cardTotal, true)}${cardTd(dual.cashTotal, true)}</tr>`;
+  } else {
+    items = FarriPricing.groupItemsByHorse(FarriPricing.receiptItems(inv)).map(g =>
+      (g.label ? `<tr><td colspan="2" style="${td}font-weight:700;padding-top:10px;">${escapeHtml(g.label)}</td></tr>` : '')
+      + g.items.map(i => `<tr><td style="${td}${g.label ? 'padding-left:20px;' : ''}">${escapeHtml(i.description||i.name||'')}</td><td style="${td}text-align:right;">${FarriPricing.money(Math.round((i.amount||i.price||0) * 100))}</td></tr>`).join('')
+      + (g.label ? `<tr><td style="${td}padding-left:20px;font-weight:700;">${escapeHtml(g.label)} total</td><td style="${td}text-align:right;font-weight:700;">$${g.subtotal.toFixed(2)}</td></tr>` : '')
+    ).join('');
+  }
+  const savedText = FarriPricing.cashSavingsText(inv);
   return `<!DOCTYPE html><html><head><meta charset="utf-8"></head>
 <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:600px;margin:0 auto;padding:20px;color:#333;">
   <div style="text-align:center;padding:28px;background-color:#1e40af;background:linear-gradient(135deg,#1a365d,#2563eb);border-radius:8px 8px 0 0;">
@@ -5699,7 +5698,8 @@ function buildInvoiceEmail(inv, bizName, firstName, payUrl) {
       <table style="width:100%;border-collapse:collapse;margin-bottom:12px;">
         <tr><td style="padding:4px 0;color:#6b7280;width:140px;">Invoice #</td><td><strong>${inv.invoiceNumber}</strong></td></tr>
         <tr><td style="padding:4px 0;color:#6b7280;">Customer</td><td>${inv.customerName}</td></tr>
-        ${adjCents > 0 ? `<tr><td style="padding:4px 0;color:#6b7280;">Card price adjustment</td><td>${FarriPricing.money(adjCents)}</td></tr>` : ''}
+        ${savedText ? `<tr><td style="padding:4px 0;color:#6b7280;">Cash price</td><td>${savedText}</td></tr>` : ''}
+        ${FarriPricing.unlistedAdjustmentCents(inv) > 0 ? `<tr><td style="padding:4px 0;color:#6b7280;">Card price adjustment</td><td>${FarriPricing.money(FarriPricing.unlistedAdjustmentCents(inv))}</td></tr>` : ''}
         <tr><td style="padding:4px 0;color:#6b7280;">Total</td><td><strong>$${total}</strong></td></tr>
         ${prices.card !== null ? `<tr><td style="padding:4px 0;color:#6b7280;">Price</td><td>Card price <strong>${FarriPricing.money(prices.card)}</strong> / Cash or check <strong>${FarriPricing.money(prices.cash)}</strong></td></tr>` : ''}
       </table>

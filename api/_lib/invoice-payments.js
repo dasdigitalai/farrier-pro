@@ -36,9 +36,13 @@ export async function cardDetails(stripe, paymentIntentId) {
     const charges = await stripe.charges.list({ payment_intent: paymentIntentId, limit: 1 });
     const card = charges.data[0]?.payment_method_details?.card;
     const brand = card?.brand ? card.brand.charAt(0).toUpperCase() + card.brand.slice(1) : 'Card';
-    return { last4: card?.last4 || '', brand };
-  } catch (e) { return { last4: '', brand: 'Card' }; }
+    // Stripe gives the network's authorization code for some card payments; blank when it doesn't.
+    return { last4: card?.last4 || '', brand, authCode: String(card?.authorization_code || '').trim() };
+  } catch (e) { return { last4: '', brand: 'Card', authCode: '' }; }
 }
+
+// What to save on the payment so receipts can print the authorization code (null when Stripe gave none).
+export const stripeProcessorDetails = (card) => (card?.authCode ? { processor: 'stripe', approvalCode: card.authCode } : null);
 
 // Records one payment against an invoice.
 //   paymentId    idempotency key (Stripe object id, or omit for a manual payment)
@@ -257,6 +261,7 @@ export async function recordCheckoutSession(stripe, farrierId, session) {
     sessionId: session.id,
     paymentIntentId: typeof session.payment_intent === 'string' ? session.payment_intent : '',
     last4: card.last4 || '', brand: card.brand || '',
+    processorDetails: stripeProcessorDetails(card),
     paidVia: legacyLinkId ? 'stripe_payment_link' : 'stripe_link',
   });
   if (legacyLinkId) await stripe.paymentLinks.update(legacyLinkId, { active: false }).catch(() => {});

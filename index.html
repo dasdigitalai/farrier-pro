@@ -1796,13 +1796,15 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
 
         // Items table header (always starts below the Bill To box)
         let y = Math.max(270, billBoxBottom + 24);
+        // Unpaid invoice with a card price: line totals at both prices side by side (no per-horse rate column).
+        const _dual = FarriPricing.dualLines(invoice);
         doc.setFont("helvetica", "bold");
         doc.setFontSize(10);
         doc.text("HORSE", 48, y);
         doc.text("DESCRIPTION", 178, y);
         doc.text("QTY", pageW - 220, y, { align: "right" });
-        doc.text("RATE", pageW - 140, y, { align: "right" });
-        doc.text("AMOUNT", pageW - 48, y, { align: "right" });
+        doc.text(_dual ? "CARD PRICE" : "RATE", pageW - 140, y, { align: "right" });
+        doc.text(_dual ? "CASH PRICE" : "AMOUNT", pageW - 48, y, { align: "right" });
         y += 10;
         doc.setDrawColor(200);
         doc.line(48, y, pageW - 48, y);
@@ -1811,7 +1813,8 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
         doc.setFont("helvetica", "normal");
         doc.setFontSize(10);
 
-        const items = Array.isArray(invoice.items) ? invoice.items : [];
+        // After a card-only payment the lines are printed at their card prices (they add up to what was charged).
+        const items = FarriPricing.receiptItems(invoice);
         const horseW = 120;                 // HORSE column, x 48–168
         const maxDescW = pageW - 178 - 240; // DESCRIPTION from x 178, leaving room for qty/rate/amount
         const lineH = 14;
@@ -1822,7 +1825,7 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
         // `amount` is the line total (rate × qty); the rate is the per-horse price.
         const computeTotal = () => items.reduce((sum, it) => sum + Number(it.amount ?? it.unitPriceSnapshot ?? 0), 0);
 
-        for (const it of items) {
+        for (const [_idx, it] of items.entries()) {
           const rawDesc = safeText_(it.serviceNameSnapshot || it.description || "");
           const desc = rawDesc === 'Custom Service (enter manually)' ? 'Custom Service' : rawDesc;
           const horse = lineHorseLabel_(it, horseNames);
@@ -1847,8 +1850,14 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
 
           // Numbers aligned to first line y
           doc.text(String(qty), pageW - 220, y, { align: "right" });
-          doc.text(money_(rate), pageW - 140, y, { align: "right" });
-          doc.text(money_(lineTotal), pageW - 48, y, { align: "right" });
+          // A card-priced line whose per-horse price isn't whole cents leaves the RATE blank rather than print a rounded one.
+          if (_dual) {
+            doc.text(FarriPricing.money(_dual.cardCents[_idx]), pageW - 140, y, { align: "right" });
+            doc.text(FarriPricing.money(_dual.cashCents[_idx]), pageW - 48, y, { align: "right" });
+          } else {
+            if (!(it.cardPriced && !it.cardUnitExact && qty > 1)) doc.text(money_(rate), pageW - 140, y, { align: "right" });
+            doc.text(money_(lineTotal), pageW - 48, y, { align: "right" });
+          }
 
           y = Math.max(yAfter, y + lineH) + 10;
           doc.setDrawColor(235);
@@ -1860,24 +1869,44 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
         y += 10;
         if (y > pageH - 110) { doc.addPage(); y = 72; }
 
-        // Paid by card at the card price: show the extra as its own line and total the invoice at
-        // what was charged, so TOTAL and AMOUNT PAID match.
+        // Total the invoice at what was charged, so TOTAL and AMOUNT PAID match. After a card-only payment
+        // the lines above already carry the card price; only a cash + card mix needs the extra as its own line.
         const _adjCents = FarriPricing.cardAdjustmentCents(invoice);
-        if (_adjCents > 0) {
+        const _lineAdjCents = FarriPricing.unlistedAdjustmentCents(invoice);
+        if (_lineAdjCents > 0) {
           doc.setFont("helvetica", "normal");
           doc.setFontSize(10);
           doc.text("CARD PRICE ADJUSTMENT", pageW - 140, y, { align: "right" });
-          doc.text(FarriPricing.money(_adjCents), pageW - 48, y, { align: "right" });
+          doc.text(FarriPricing.money(_lineAdjCents), pageW - 48, y, { align: "right" });
           y += 20;
         }
         doc.setFont("helvetica", "bold");
         doc.setFontSize(12);
-        doc.text("TOTAL", pageW - 140, y, { align: "right" });
-        doc.text(_adjCents > 0 ? FarriPricing.money(FarriPricing.toCents(invoice.total) + _adjCents) : total, pageW - 48, y, { align: "right" });
+        if (_dual) {
+          doc.text("TOTAL", 178, y);
+          doc.text(FarriPricing.money(_dual.cardTotal), pageW - 140, y, { align: "right" });
+          doc.text(FarriPricing.money(_dual.cashTotal), pageW - 48, y, { align: "right" });
+          y += 18;
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(9);
+          doc.text("Card payments are charged the card price. The cash price applies to cash or check.", pageW - 48, y, { align: "right" });
+        } else {
+          doc.text("TOTAL", pageW - 140, y, { align: "right" });
+          doc.text(_adjCents > 0 ? FarriPricing.money(FarriPricing.toCents(invoice.total) + _adjCents) : total, pageW - 48, y, { align: "right" });
+        }
 
-        // Dual pricing: show both prices for what's owed
+        // Paid with cash, check, etc.: say what the cash price saved against the card price; after a card payment, say it was the card price.
+        const _savedText = FarriPricing.cashSavingsText(invoice) || FarriPricing.cardPriceNote(invoice);
+        if (_savedText) {
+          y += 18;
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(10);
+          doc.text(_savedText, pageW - 48, y, { align: "right" });
+        }
+
+        // Dual pricing: show both prices for what's owed (a part-paid invoice has no line items at both prices)
         const _prices = FarriPricing.dualPrices(invoice);
-        if (_prices.card !== null) {
+        if (_prices.card !== null && !_dual) {
           y += 18;
           doc.setFont("helvetica", "normal");
           doc.setFontSize(10);
@@ -2014,7 +2043,8 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
             doc.setTextColor(0);
             doc.text(money_(p.amount || 0), pageW - 48, y, { align: 'right' });
             // Show the approval code and transaction ID in small text if available
-            const refLine = [p.approvalCode ? `Auth code: ${p.approvalCode}` : '', p.stripePaymentIntentId ? `Txn: ${p.stripePaymentIntentId}` : ''].filter(Boolean).join('   ');
+            const isCardPay = p.method === 'credit_card' || FarriPricing.isCardMethod(p.method);
+            const refLine = [isCardPay ? 'Sale' : '', p.approvalCode ? `Authorization code: ${p.approvalCode}` : '', p.stripePaymentIntentId ? `Txn: ${p.stripePaymentIntentId}` : ''].filter(Boolean).join('   ');
             if (refLine) {
               doc.setFontSize(7);
               doc.setTextColor(140);
@@ -2106,9 +2136,11 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
 
         // Build services list from the invoice's lines (items[]), one row per line with its horse.
         const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-        const items = Array.isArray(invoice.items) ? invoice.items : [];
+        const items = FarriPricing.receiptItems(invoice); // card prices after a card-only payment
         const horseNames = await resolveHorseNames_(items);
-        const serviceLines = items.map(item => {
+        const dual = FarriPricing.dualLines(invoice); // unpaid with a card price: both prices on each line
+        const amtTd = (cents) => `<td style="padding:6px 8px;font-size:14px;color:#374151;text-align:right;">${FarriPricing.money(cents)}</td>`;
+        const serviceLines = items.map((item, idx) => {
           const rawDesc = safeText_(item.serviceNameSnapshot || item.description || "");
           const desc = rawDesc === 'Custom Service (enter manually)' ? 'Custom Service' : rawDesc;
           const horse = lineHorseLabel_(item, horseNames);
@@ -2118,9 +2150,10 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
             <td style="padding:6px 8px;font-size:14px;color:#374151;font-weight:600;">${esc(horse)}</td>
             <td style="padding:6px 8px;font-size:14px;color:#374151;">${esc(desc)}</td>
             <td style="padding:6px 8px;font-size:14px;color:#374151;text-align:center;">${qty}</td>
-            <td style="padding:6px 8px;font-size:14px;color:#374151;text-align:right;">$${Number(price).toFixed(2)}</td>
+            ${dual ? amtTd(dual.cardCents[idx]) + amtTd(dual.cashCents[idx]) : `<td style="padding:6px 8px;font-size:14px;color:#374151;text-align:right;">${item.cardPriced && !item.cardUnitExact && qty > 1 ? "" : "$" + Number(price).toFixed(2)}</td>`}
           </tr>`;
-        }).join("");
+        }).join("") + (dual ? `<tr style="border-top:1px solid #e2e8f0;"><td colspan="3" style="padding:8px;font-size:14px;color:#374151;font-weight:700;">Total</td>${amtTd(dual.cardTotal).replace("color:#374151;", "color:#374151;font-weight:700;")}${amtTd(dual.cashTotal).replace("color:#374151;", "color:#374151;font-weight:700;")}</tr>` : "");
+        const savedText = FarriPricing.cashSavingsText(invoice);
 
         const html = `<!DOCTYPE html>
 <html>
@@ -2139,7 +2172,7 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
       <table style="width:100%;border-collapse:collapse;font-size:14px;color:#374151;margin-bottom:12px;">
         <tr><td style="padding:4px 0;color:#6b7280;width:140px;">Invoice #</td><td><strong>${invoiceNum}</strong></td></tr>
         <tr><td style="padding:4px 0;color:#6b7280;">Customer</td><td>${customerName}</td></tr>
-        ${adjCents > 0 ? `<tr><td style="padding:4px 0;color:#6b7280;">Card price adjustment</td><td>${FarriPricing.money(adjCents)}</td></tr>` : ""}
+        ${FarriPricing.unlistedAdjustmentCents(invoice) > 0 ? `<tr><td style="padding:4px 0;color:#6b7280;">Card price adjustment</td><td>${FarriPricing.money(FarriPricing.unlistedAdjustmentCents(invoice))}</td></tr>` : ""}
         <tr><td style="padding:4px 0;color:#6b7280;">Total</td><td><strong>$${total}</strong></td></tr>
         ${paidSoFar > 0 ? `<tr><td style="padding:4px 0;color:#6b7280;">Paid</td><td style="color:#10b981;"><strong>$${Number(paidSoFar).toFixed(2)}</strong></td></tr>` : ""}
         <tr><td style="padding:4px 0;color:#6b7280;">Balance Due</td><td><strong style="color:${isPaid ? '#10b981' : '#dc2626'};">${isPaid ? "Paid in Full" : "$" + balanceDue}</strong></td></tr>
@@ -2152,7 +2185,10 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
           <th style="padding:8px;font-size:12px;color:#6b7280;text-align:left;font-weight:600;">Horse</th>
           <th style="padding:8px;font-size:12px;color:#6b7280;text-align:left;font-weight:600;">Service</th>
           <th style="padding:8px;font-size:12px;color:#6b7280;text-align:center;font-weight:600;">Qty</th>
-          <th style="padding:8px;font-size:12px;color:#6b7280;text-align:right;font-weight:600;">Price</th>
+          ${dual
+            ? `<th style="padding:8px;font-size:12px;color:#6b7280;text-align:right;font-weight:600;">Card price</th>
+          <th style="padding:8px;font-size:12px;color:#6b7280;text-align:right;font-weight:600;">Cash price</th>`
+            : `<th style="padding:8px;font-size:12px;color:#6b7280;text-align:right;font-weight:600;">Price</th>`}
         </tr></thead>
         <tbody>${serviceLines}</tbody>
       </table>` : ""}
@@ -2161,6 +2197,7 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
     ${isPaid ? `
     <div style="background:#f0fdf4;border:1px solid #10b981;border-radius:8px;padding:16px;text-align:center;margin:24px 0;">
       <p style="color:#065f46;font-weight:600;margin:0;">✅ This invoice has been paid in full. Thank you!</p>
+      ${savedText ? `<p style="color:#065f46;font-size:14px;margin:6px 0 0;">${savedText}</p>` : ""}
     </div>` : FarriPricing.payOptionsHtml(_userProfile, invoice, payUrl)}
 
     <p style="color:#6b7280;font-size:13px;">Questions? Reply to this email or contact us directly.</p>
@@ -15742,7 +15779,7 @@ useEffect(() => {
 
       const handleSave = async (e) => {
         e.preventDefault();
-        if (cardPriceEnabled && !cardPriceRateValid) { setError('Card price must be between 0% and 5%.'); return; }
+        if (cardPriceEnabled && !cardPriceRateValid) { setError(`Card price must be between 0% and ${FarriPricing.MAX_CARD_PRICE_PERCENT}%.`); return; }
         setLoading(true);
         setError('');
         setSuccessMessage('');
@@ -15998,7 +16035,7 @@ useEffect(() => {
                 <div style={{display:'flex', alignItems:'center', gap:'10px', marginTop:'0.75rem', flexWrap:'wrap'}}>
                   <input type="checkbox" id="cardPriceToggle" checked={Boolean(cardPriceEnabled)} onChange={(e)=>setCardPriceEnabled(e.target.checked)} style={{width:'18px',height:'18px'}} />
                   <label htmlFor="cardPriceToggle" style={{cursor:'pointer'}}>Card price (dual pricing): card payments are</label>
-                  <input type="number" min="0" max="5" step="0.01" value={cardPricePercent} disabled={!cardPriceEnabled}
+                  <input type="number" min="0" max={FarriPricing.MAX_CARD_PRICE_PERCENT} step="0.01" value={cardPricePercent} disabled={!cardPriceEnabled}
                     onChange={(e)=>setCardPricePercent(e.target.value)} style={{width:'80px'}} />
                   <span>% more than the cash or check price</span>
                 </div>
@@ -16006,7 +16043,7 @@ useEffect(() => {
                   <div style={{fontSize:'0.8rem', color:'var(--text-muted)', marginTop:'0.4rem', marginLeft:'28px'}}>
                     {cardPriceRateValid
                       ? <>New invoices show both prices, e.g. "Card price ${(150 * (1 + cardPriceRateValue)).toFixed(2)} / Cash or check $150.00". Existing invoices keep the price they were created with. You can waive the card price on any invoice.</>
-                      : <span style={{color:'#dc2626'}}>Enter a card price between 0% and 5%.</span>}
+                      : <span style={{color:'#dc2626'}}>Enter a card price between 0% and {FarriPricing.MAX_CARD_PRICE_PERCENT}%.</span>}
                   </div>
                 )}
               </div>
