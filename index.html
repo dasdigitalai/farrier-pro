@@ -1811,7 +1811,8 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
         doc.setFont("helvetica", "normal");
         doc.setFontSize(10);
 
-        const items = Array.isArray(invoice.items) ? invoice.items : [];
+        // After a card-only payment the lines are printed at their card prices (they add up to what was charged).
+        const items = FarriPricing.receiptItems(invoice);
         const horseW = 120;                 // HORSE column, x 48–168
         const maxDescW = pageW - 178 - 240; // DESCRIPTION from x 178, leaving room for qty/rate/amount
         const lineH = 14;
@@ -1847,7 +1848,8 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
 
           // Numbers aligned to first line y
           doc.text(String(qty), pageW - 220, y, { align: "right" });
-          doc.text(money_(rate), pageW - 140, y, { align: "right" });
+          // A card-priced line whose per-horse price isn't whole cents leaves the RATE blank rather than print a rounded one.
+          if (!(it.cardPriced && !it.cardUnitExact && qty > 1)) doc.text(money_(rate), pageW - 140, y, { align: "right" });
           doc.text(money_(lineTotal), pageW - 48, y, { align: "right" });
 
           y = Math.max(yAfter, y + lineH) + 10;
@@ -1860,14 +1862,15 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
         y += 10;
         if (y > pageH - 110) { doc.addPage(); y = 72; }
 
-        // Paid by card at the card price: show the extra as its own line and total the invoice at
-        // what was charged, so TOTAL and AMOUNT PAID match.
+        // Total the invoice at what was charged, so TOTAL and AMOUNT PAID match. After a card-only payment
+        // the lines above already carry the card price; only a cash + card mix needs the extra as its own line.
         const _adjCents = FarriPricing.cardAdjustmentCents(invoice);
-        if (_adjCents > 0) {
+        const _lineAdjCents = FarriPricing.unlistedAdjustmentCents(invoice);
+        if (_lineAdjCents > 0) {
           doc.setFont("helvetica", "normal");
           doc.setFontSize(10);
           doc.text("CARD PRICE ADJUSTMENT", pageW - 140, y, { align: "right" });
-          doc.text(FarriPricing.money(_adjCents), pageW - 48, y, { align: "right" });
+          doc.text(FarriPricing.money(_lineAdjCents), pageW - 48, y, { align: "right" });
           y += 20;
         }
         doc.setFont("helvetica", "bold");
@@ -2106,7 +2109,7 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
 
         // Build services list from the invoice's lines (items[]), one row per line with its horse.
         const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-        const items = Array.isArray(invoice.items) ? invoice.items : [];
+        const items = FarriPricing.receiptItems(invoice); // card prices after a card-only payment
         const horseNames = await resolveHorseNames_(items);
         const serviceLines = items.map(item => {
           const rawDesc = safeText_(item.serviceNameSnapshot || item.description || "");
@@ -2118,7 +2121,7 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
             <td style="padding:6px 8px;font-size:14px;color:#374151;font-weight:600;">${esc(horse)}</td>
             <td style="padding:6px 8px;font-size:14px;color:#374151;">${esc(desc)}</td>
             <td style="padding:6px 8px;font-size:14px;color:#374151;text-align:center;">${qty}</td>
-            <td style="padding:6px 8px;font-size:14px;color:#374151;text-align:right;">$${Number(price).toFixed(2)}</td>
+            <td style="padding:6px 8px;font-size:14px;color:#374151;text-align:right;">${item.cardPriced && !item.cardUnitExact && qty > 1 ? "" : "$" + Number(price).toFixed(2)}</td>
           </tr>`;
         }).join("");
 
@@ -2139,7 +2142,7 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
       <table style="width:100%;border-collapse:collapse;font-size:14px;color:#374151;margin-bottom:12px;">
         <tr><td style="padding:4px 0;color:#6b7280;width:140px;">Invoice #</td><td><strong>${invoiceNum}</strong></td></tr>
         <tr><td style="padding:4px 0;color:#6b7280;">Customer</td><td>${customerName}</td></tr>
-        ${adjCents > 0 ? `<tr><td style="padding:4px 0;color:#6b7280;">Card price adjustment</td><td>${FarriPricing.money(adjCents)}</td></tr>` : ""}
+        ${FarriPricing.unlistedAdjustmentCents(invoice) > 0 ? `<tr><td style="padding:4px 0;color:#6b7280;">Card price adjustment</td><td>${FarriPricing.money(FarriPricing.unlistedAdjustmentCents(invoice))}</td></tr>` : ""}
         <tr><td style="padding:4px 0;color:#6b7280;">Total</td><td><strong>$${total}</strong></td></tr>
         ${paidSoFar > 0 ? `<tr><td style="padding:4px 0;color:#6b7280;">Paid</td><td style="color:#10b981;"><strong>$${Number(paidSoFar).toFixed(2)}</strong></td></tr>` : ""}
         <tr><td style="padding:4px 0;color:#6b7280;">Balance Due</td><td><strong style="color:${isPaid ? '#10b981' : '#dc2626'};">${isPaid ? "Paid in Full" : "$" + balanceDue}</strong></td></tr>

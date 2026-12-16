@@ -95,25 +95,28 @@ async function receiptHtml(invoiceId) {
   const farrier = await getDoc(`farriers/${inv.farrierId}`).catch(() => null);
   const tz = farrier?.timezone || farrier?.timeZone;
   const dated = fmtDate(inv.date || inv.createdAt, tz);
-  const items = Array.isArray(inv.items) ? inv.items : [];
+  // Paid entirely by card: each line is shown at its card price, so the lines add up to what was charged.
+  const items = P.receiptItems(inv);
   const rows = items.map((item) => {
     let svc = String(item?.serviceNameSnapshot || item?.description || 'Service').trim();
     if (svc === 'Custom Service (enter manually)') svc = 'Custom Service';
     const horse = P.itemHorseLabel(item);
     const qty = P.itemQty(item);
     const unit = P.itemUnitPrice(item);
-    const line = P.lineAmount(unit, qty);
-    return `<tr><td>${escapeHtml(svc)}${horse ? `<div class="sub">${escapeHtml(horse)}</div>` : ''}${qty > 1 ? `<div class="sub">${horse.includes('×') ? `${escapeHtml(dollars(unit))} each` : `${qty} × ${escapeHtml(dollars(unit))}`}</div>` : ''}</td><td class="r">${escapeHtml(dollars(line))}</td></tr>`;
+    const line = item.cardPriced ? Number(item.amount) : P.lineAmount(unit, qty);
+    const showUnit = qty > 1 && (!item.cardPriced || item.cardUnitExact);
+    return `<tr><td>${escapeHtml(svc)}${horse ? `<div class="sub">${escapeHtml(horse)}</div>` : ''}${showUnit ? `<div class="sub">${horse.includes('×') ? `${escapeHtml(dollars(unit))} each` : `${qty} × ${escapeHtml(dollars(unit))}`}</div>` : ''}</td><td class="r">${escapeHtml(dollars(line))}</td></tr>`;
   }).join('');
   const payments = (Array.isArray(inv.payments) ? inv.payments : []).map(p =>
     `<tr><td>Paid ${escapeHtml(fmtDate(p.date, tz))}<div class="sub">${escapeHtml(p.memo || p.method || '')}</div></td><td class="r">${escapeHtml(dollars(p.amount))}</td></tr>`).join('');
   const refunds = (Array.isArray(inv.refunds) ? inv.refunds : []).map(r =>
     `<tr><td>Refunded ${escapeHtml(fmtDate(r.date, tz))}</td><td class="r">−${escapeHtml(dollars(r.amount))}</td></tr>`).join('');
   const status = inv.status === 'refunded' ? ['REFUNDED', '#b45309'] : inv.status === 'paid' ? ['PAID', '#059669'] : inv.status === 'partial' ? ['PARTIALLY PAID', '#b45309'] : null;
-  // Paid by card at the card price: show the extra as its own line and total the invoice at what
-  // was charged, so Total and Paid match.
+  // Total the invoice at what was charged, so Total and Paid match. After a card-only payment the lines
+  // above already carry the card price; only a cash + card mix still needs the extra as its own line.
   const adjCents = P.cardAdjustmentCents(inv);
-  const adjRow = adjCents > 0 ? `<tr><td>Card price adjustment</td><td class="r">${escapeHtml(P.money(adjCents))}</td></tr>` : '';
+  const lineAdjCents = P.unlistedAdjustmentCents(inv);
+  const adjRow = lineAdjCents > 0 ? `<tr><td>Card price adjustment</td><td class="r">${escapeHtml(P.money(lineAdjCents))}</td></tr>` : '';
   const totalShown = adjCents > 0 ? P.money(P.toCents(inv.total) + adjCents) : dollars(inv.total);
   const owed = Number(inv.balanceDue) > 0 && inv.status !== 'paid' && inv.status !== 'refunded'
     ? `<tr class="tot"><td>Balance due</td><td class="r">${escapeHtml(dollars(inv.balanceDue))}</td></tr>` : '';

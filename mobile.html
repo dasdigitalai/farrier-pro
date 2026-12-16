@@ -5681,7 +5681,7 @@ function buildInvoiceEmail(inv, bizName, firstName, payUrl) {
   const prices = FarriPricing.dualPrices(inv);
   // Grouped by horse: a horse row, its services, then that horse's total.
   const td = 'padding:6px 8px;font-size:14px;color:#374151;';
-  const items = FarriPricing.groupItemsByHorse(inv.items || []).map(g =>
+  const items = FarriPricing.groupItemsByHorse(FarriPricing.receiptItems(inv)).map(g =>
     (g.label ? `<tr><td colspan="2" style="${td}font-weight:700;padding-top:10px;">${escapeHtml(g.label)}</td></tr>` : '')
     + g.items.map(i => `<tr><td style="${td}${g.label ? 'padding-left:20px;' : ''}">${escapeHtml(i.description||i.name||'')}</td><td style="${td}text-align:right;">${FarriPricing.money(Math.round((i.amount||i.price||0) * 100))}</td></tr>`).join('')
     + (g.label ? `<tr><td style="${td}padding-left:20px;font-weight:700;">${escapeHtml(g.label)} total</td><td style="${td}text-align:right;font-weight:700;">$${g.subtotal.toFixed(2)}</td></tr>` : '')
@@ -5699,7 +5699,7 @@ function buildInvoiceEmail(inv, bizName, firstName, payUrl) {
       <table style="width:100%;border-collapse:collapse;margin-bottom:12px;">
         <tr><td style="padding:4px 0;color:#6b7280;width:140px;">Invoice #</td><td><strong>${inv.invoiceNumber}</strong></td></tr>
         <tr><td style="padding:4px 0;color:#6b7280;">Customer</td><td>${inv.customerName}</td></tr>
-        ${adjCents > 0 ? `<tr><td style="padding:4px 0;color:#6b7280;">Card price adjustment</td><td>${FarriPricing.money(adjCents)}</td></tr>` : ''}
+        ${FarriPricing.unlistedAdjustmentCents(inv) > 0 ? `<tr><td style="padding:4px 0;color:#6b7280;">Card price adjustment</td><td>${FarriPricing.money(FarriPricing.unlistedAdjustmentCents(inv))}</td></tr>` : ''}
         <tr><td style="padding:4px 0;color:#6b7280;">Total</td><td><strong>$${total}</strong></td></tr>
         ${prices.card !== null ? `<tr><td style="padding:4px 0;color:#6b7280;">Price</td><td>Card price <strong>${FarriPricing.money(prices.card)}</strong> / Cash or check <strong>${FarriPricing.money(prices.cash)}</strong></td></tr>` : ''}
       </table>

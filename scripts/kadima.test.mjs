@@ -564,21 +564,63 @@ test('a paid invoice\'s pay link shows the receipt: business, lines, total, card
 });
 
 
-test('a card-paid receipt totals the invoice at the card price so Total and Paid match', async () => {
+test('a card-paid receipt prints each line at its card price, with no adjustment line', async () => {
   const inv = newInvoice('inv052', { cardPriceRate: 0.0375, items: [{ description: 'Bar shoes', horseName: 'Test Horse', unitPrice: 1, qty: 1, amount: 1 }], total: 1 });
   const { ref } = await K.createKadimaPage(CREDS, 'inv052', inv);
   kadimaPayment(ref, { amount: 1.04 });
   await K.syncKadimaInvoice(CREDS, 'inv052');
   const res = fakeRes();
   await payPage({ query: { invoice: 'inv052' } }, res);
-  assert.match(res.body, /Bar shoes[\s\S]*\$1\.00[\s\S]*Card price adjustment[\s\S]*\$0\.04[\s\S]*Total<\/td><td class="r">\$1\.04[\s\S]*Paid[\s\S]*\$1\.04/);
-  // A cash-price payment gets no adjustment line.
+  assert.match(res.body, /Bar shoes[\s\S]*\$1\.04[\s\S]*Total<\/td><td class="r">\$1\.04[\s\S]*Paid[\s\S]*\$1\.04/);
+  assert.ok(!res.body.includes('Card price adjustment'));
+  assert.ok(!res.body.includes('$1.00'));
+  // A cash-price payment keeps the cash-price lines and total.
   const cash = newInvoice('inv053', { cardPriceRate: 0.0375, items: [{ description: 'Trim', unitPrice: 1, qty: 1, amount: 1 }], total: 1, status: 'paid',
     payments: [{ amount: 1, creditAmount: 1, method: 'cash', date: new Date().toISOString() }] });
   const res2 = fakeRes();
   await payPage({ query: { invoice: 'inv053' } }, res2);
   assert.ok(!res2.body.includes('Card price adjustment'));
   assert.match(res2.body, /Total<\/td><td class="r">\$1\.00/);
+});
+
+test('card-price lines add up exactly to what was charged (rounding, discount line, quantity)', () => {
+  const P = globalThis.FarriPricing;
+  const paidByCard = (items, total, rate) => {
+    const charged = P.cardCents(P.toCents(total), rate);
+    return { status: 'paid', total, items, cardPriceRate: rate,
+      payments: [{ amount: charged / 100, creditAmount: total, method: 'credit_card' }] };
+  };
+  const sum = (list) => list.reduce((s, i) => s + P.toCents(i.amount), 0);
+  // $200 + $60 at 3.75% → $207.50 + $62.25 = $269.75
+  const a = paidByCard([{ description: 'Full set', amount: 200 }, { description: 'Trim', amount: 60 }], 260, 0.0375);
+  assert.deepEqual(P.cardPricedItems(a).map(i => i.amount), [207.5, 62.25]);
+  assert.equal(P.unlistedAdjustmentCents(a), 0);
+  // Awkward cents: the lines still sum to the charge, with leftovers on the largest line.
+  const b = paidByCard([{ description: 'A', amount: 33.33 }, { description: 'B', amount: 33.33 }, { description: 'C', amount: 33.34 }], 100, 0.0375);
+  assert.equal(sum(P.cardPricedItems(b)), P.cardCents(10000, 0.0375));
+  // A discount is a negative line and is scaled too.
+  const c = paidByCard([{ description: 'Full set', amount: 120 }, { description: 'Discount', amount: -20 }], 100, 0.0375);
+  const cLines = P.cardPricedItems(c);
+  assert.equal(sum(cLines), P.cardCents(10000, 0.0375));
+  assert.ok(cLines[1].amount < 0);
+  // Several horses on one line: the per-horse price is only flagged exact when it divides evenly.
+  const d = paidByCard([{ description: 'Trim', amount: 150, qty: 3, unitPrice: 50 }], 150, 0.0375);
+  const dLine = P.cardPricedItems(d)[0];
+  assert.equal(dLine.amount, 155.63);
+  assert.equal(dLine.cardUnitExact, false);
+});
+
+test('a cash deposit then a card payment keeps cash-price lines and the adjustment line', () => {
+  const P = globalThis.FarriPricing;
+  const inv = { status: 'paid', total: 100, cardPriceRate: 0.0375, items: [{ description: 'Shoes', amount: 100 }],
+    payments: [{ amount: 40, creditAmount: 40, method: 'cash' }, { amount: 62.25, creditAmount: 60, method: 'credit_card' }] };
+  assert.equal(P.cardPricedItems(inv), null);
+  assert.equal(P.receiptItems(inv)[0].amount, 100);
+  assert.equal(P.unlistedAdjustmentCents(inv), 225);
+  // Lines that don't add up to the total are never re-priced.
+  const odd = { status: 'paid', total: 100, cardPriceRate: 0.0375, items: [{ description: 'Shoes', amount: 90 }],
+    payments: [{ amount: 103.75, creditAmount: 100, method: 'credit_card' }] };
+  assert.equal(P.cardPricedItems(odd), null);
 });
 
 test('pages that belong to no farrier still show the FarriTech logo', async () => {
