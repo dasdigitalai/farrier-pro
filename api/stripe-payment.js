@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import '../lib/pricing.js';
 import { callerFromRequest, getDoc, patchDoc, listDocs, getStripeSecretKey, setStripeSecretKey, getGoogleRefreshToken, isSupportAdmin } from './_lib/firebase-rest.js';
 import {
-  applyPayment, cardDetails, closeOnlinePayment, closeStripeCheckouts, createCheckoutSession, recordCheckoutSession,
+  applyPayment, cardDetails, stripeProcessorDetails, closeOnlinePayment, closeStripeCheckouts, createCheckoutSession, recordCheckoutSession,
   removeWebhook, sendPaymentReceivedSms, sendUpdatedPayLink, setupWebhook, PaymentError,
 } from './_lib/invoice-payments.js';
 import { payPage } from './_lib/pay-page.js';
@@ -190,7 +190,7 @@ export default async function handler(req, res) {
         await applyPayment(inv.id, {
           paymentId: invoices.length > 1 ? `${pi.id}_${inv.id}` : pi.id, method: 'card_link',
           amountCents: inv.chargeCents, creditCents: inv.cashCents, source: 'stripe',
-          paymentIntentId: pi.id, last4: card.last4, brand: card.brand,
+          paymentIntentId: pi.id, last4: card.last4, brand: card.brand, processorDetails: stripeProcessorDetails(card),
           paidVia: invoices.length > 1 ? 'stripe_card_multi' : 'stripe_card', recordedBy: caller.email,
         });
         await closeOnlinePayment(stripe, inv);
@@ -528,7 +528,7 @@ export default async function handler(req, res) {
       const card = await cardDetails(stripe, pi.id);
       const result = await applyPayment(invoiceId, {
         paymentId: pi.id, method: 'card_keyed', amountCents, creditCents: cashCents, source: 'stripe',
-        paymentIntentId: pi.id, last4: card.last4, brand: card.brand, paidVia: 'stripe_card', recordedBy: caller.email || caller.uid,
+        paymentIntentId: pi.id, last4: card.last4, brand: card.brand, processorDetails: stripeProcessorDetails(card), paidVia: 'stripe_card', recordedBy: caller.email || caller.uid,
       });
       await closeOnlinePayment(stripe, invoice);
       if (!result.duplicate && !result.alreadyPaid) {

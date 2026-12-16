@@ -543,7 +543,7 @@ test('a paid invoice\'s pay link shows the receipt: business, lines, total, card
   const res = fakeRes();
   await payPage({ query: { invoice: 'inv051' } }, res);
   for (const want of ['Invoice paid', 'Spatz Farrier Co', '100 Barn Rd, Wellington, FL 33414', '(561) 555-0199', 'tel:5615550199', 'shoes@spatzfarrier.com',
-    'https://cdn.example.com/spatz-logo.png', 'Invoice #1001', 'Bill to: Jane Smith', 'Full Set', 'Bella', 'Trim', 'Duke', '$230.00', 'Visa ending 1111', '>PAID<', 'Powered by FarriTech']) {
+    'https://cdn.example.com/spatz-logo.png', 'Invoice #1001', 'Bill to: Jane Smith', 'Full Set', 'Bella', 'Trim', 'Duke', '$230.00', 'Visa •••• 1111', '>PAID<', 'Powered by FarriTech']) {
     assert.ok(res.body.includes(want), `receipt should include ${want}`);
   }
   // The farrier's business is at the top, not FarriTech's logo.
@@ -574,6 +574,10 @@ test('a card-paid receipt prints each line at its card price, with no adjustment
   assert.match(res.body, /Bar shoes[\s\S]*\$1\.04[\s\S]*Total<\/td><td class="r">\$1\.04[\s\S]*Paid[\s\S]*\$1\.04/);
   assert.ok(!res.body.includes('Card price adjustment'));
   assert.ok(!res.body.includes('$1.00'));
+  // The card payment shows the masked card, the transaction type and the authorization code.
+  assert.match(res.body, /Visa •••• 1111/);
+  assert.match(res.body, /Sale · Authorization code TAS821/);
+  assert.ok(res.body.includes('Paid at the card price. The lower cash price applies to cash or check payments.'));
   // A cash-price payment keeps the cash-price lines and total.
   const cash = newInvoice('inv053', { cardPriceRate: 0.0375, items: [{ description: 'Trim', unitPrice: 1, qty: 1, amount: 1 }], total: 1, status: 'paid',
     payments: [{ amount: 1, creditAmount: 1, method: 'cash', date: new Date().toISOString() }] });
@@ -723,6 +727,39 @@ test('a cash receipt says what the cash price saved; a card, mixed or waived one
   const res2 = fakeRes();
   await payPage({ query: { invoice: 'inv081' } }, res2);
   assert.ok(!res2.body.includes('You saved'));
+});
+
+test('Stripe card payments save the authorization code so the receipt can print it', async () => {
+  const IP = await import('../api/_lib/invoice-payments.js');
+  const fakeStripe = (card) => ({ charges: { list: async () => ({ data: [{ payment_method_details: { card } }] }) } });
+  const withCode = await IP.cardDetails(fakeStripe({ brand: 'visa', last4: '4242', authorization_code: '123456' }), 'pi_1');
+  assert.deepEqual(withCode, { last4: '4242', brand: 'Visa', authCode: '123456' });
+  assert.deepEqual(IP.stripeProcessorDetails(withCode), { processor: 'stripe', approvalCode: '123456' });
+  // Stripe doesn't always send one: nothing is invented.
+  const without = await IP.cardDetails(fakeStripe({ brand: 'mastercard', last4: '4444' }), 'pi_2');
+  assert.equal(without.authCode, '');
+  assert.equal(IP.stripeProcessorDetails(without), null);
+  assert.deepEqual(await IP.cardDetails({ charges: { list: async () => { throw new Error('boom'); } } }, 'pi_3'), { last4: '', brand: 'Card', authCode: '' });
+  // Recorded on the invoice's payment, and shown on the receipt page.
+  newInvoice('inv090', { cardPriceRate: 0.0375, total: 100, items: [{ description: 'Trim', amount: 100, qty: 1 }] });
+  await IP.applyPayment('inv090', { paymentId: 'pi_9', method: 'card_link', amountCents: 10375, creditCents: 10000, source: 'stripe',
+    paymentIntentId: 'pi_9', last4: '4242', brand: 'Visa', processorDetails: IP.stripeProcessorDetails(withCode) });
+  assert.equal(get('invoices/inv090').payments[0].approvalCode, '123456');
+  const res = fakeRes();
+  await payPage({ query: { invoice: 'inv090' } }, res);
+  assert.match(res.body, /Visa •••• 4242/);
+  assert.match(res.body, /Sale · Authorization code 123456/);
+});
+
+test('a cash payment shows no card details or authorization code on the receipt', async () => {
+  newInvoice('inv091', { cardPriceRate: 0.0375, total: 100, status: 'paid', items: [{ description: 'Trim', amount: 100, qty: 1 }],
+    payments: [{ amount: 100, creditAmount: 100, method: 'cash', memo: 'Cash', date: '2026-12-16T15:00:00Z' }] });
+  const res = fakeRes();
+  await payPage({ query: { invoice: 'inv091' } }, res);
+  assert.ok(!res.body.includes('Authorization code'));
+  assert.ok(!res.body.includes('Sale'));
+  assert.ok(!res.body.includes('Paid at the card price'));
+  assert.ok(res.body.includes('You saved'));
 });
 
 test('pages that belong to no farrier still show the FarriTech logo', async () => {

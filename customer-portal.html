@@ -899,8 +899,12 @@
         doc.setFont("helvetica", "bold"); doc.setFontSize(9);
         doc.text("PAYMENT INFO", pageW - 150, 192, { align: "center" });
         doc.setFont("helvetica", "normal"); doc.setFontSize(9);
+        const payList = Array.isArray(invoice.payments) ? invoice.payments : [];
+        const cardPay = payList.find(p => p.method === 'credit_card' || FarriPricing.isCardMethod(p.method));
+        const otherLabel = { cash: 'Cash', check: 'Check', zelle: 'Zelle', venmo: 'Venmo', ach: 'ACH' }[invoice.paymentMethod] || '';
         const cardLine = invoice.cardType && invoice.cardLast4
           ? safeText_(invoice.cardType) + ' ending ' + safeText_(invoice.cardLast4)
+          : otherLabel && !cardPay ? otherLabel
           : invoice.paidVia === 'stripe_payment_link' ? 'Paid via payment link' : 'Card on file';
         let paidDateLine = '';
         if (invoice.paidAt) {
@@ -911,9 +915,14 @@
         }
         doc.text(cardLine, pageW - 150, 212, { align: "center" });
         if (paidDateLine) doc.text(paidDateLine, pageW - 150, 228, { align: "center" });
+        let infoY = 242;
+        if (cardPay) {
+          doc.text('Sale' + (cardPay.approvalCode ? '  ·  Auth code ' + safeText_(cardPay.approvalCode) : ''), pageW - 150, infoY, { align: "center" });
+          infoY += 12;
+        }
         if (invoice.stripePaymentIntentId) {
           doc.setFontSize(7); doc.setTextColor(140);
-          doc.text('Txn: ' + safeText_(invoice.stripePaymentIntentId), pageW - 150, 242, { align: "center" });
+          doc.text('Txn: ' + safeText_(invoice.stripePaymentIntentId), pageW - 150, infoY, { align: "center" });
           doc.setFontSize(9); doc.setTextColor(0);
         }
       } else if (payUrl) {
@@ -989,7 +998,7 @@
         doc.text(adjCents > 0 ? FarriPricing.money(FarriPricing.toCents(invoice.total || invoice.amount) + adjCents) : "$" + Number(invoice.total || invoice.amount || 0).toFixed(2), pageW - 48, y, { align: "right" });
       }
       // Paid with cash, check, etc.: say what the cash price saved against the card price.
-      const savedText = FarriPricing.cashSavingsText(invoice);
+      const savedText = FarriPricing.cashSavingsText(invoice) || FarriPricing.cardPriceNote(invoice);
       if (savedText) {
         y += 18;
         doc.setFont("helvetica", "normal"); doc.setFontSize(10);

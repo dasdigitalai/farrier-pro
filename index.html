@@ -1895,8 +1895,8 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
           doc.text(_adjCents > 0 ? FarriPricing.money(FarriPricing.toCents(invoice.total) + _adjCents) : total, pageW - 48, y, { align: "right" });
         }
 
-        // Paid with cash, check, etc.: say what the cash price saved against the card price.
-        const _savedText = FarriPricing.cashSavingsText(invoice);
+        // Paid with cash, check, etc.: say what the cash price saved against the card price; after a card payment, say it was the card price.
+        const _savedText = FarriPricing.cashSavingsText(invoice) || FarriPricing.cardPriceNote(invoice);
         if (_savedText) {
           y += 18;
           doc.setFont("helvetica", "normal");
@@ -2043,7 +2043,8 @@ src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCoYUHgYEFkS2nfnBqDcBk-9hk
             doc.setTextColor(0);
             doc.text(money_(p.amount || 0), pageW - 48, y, { align: 'right' });
             // Show the approval code and transaction ID in small text if available
-            const refLine = [p.approvalCode ? `Auth code: ${p.approvalCode}` : '', p.stripePaymentIntentId ? `Txn: ${p.stripePaymentIntentId}` : ''].filter(Boolean).join('   ');
+            const isCardPay = p.method === 'credit_card' || FarriPricing.isCardMethod(p.method);
+            const refLine = [isCardPay ? 'Sale' : '', p.approvalCode ? `Authorization code: ${p.approvalCode}` : '', p.stripePaymentIntentId ? `Txn: ${p.stripePaymentIntentId}` : ''].filter(Boolean).join('   ');
             if (refLine) {
               doc.setFontSize(7);
               doc.setTextColor(140);

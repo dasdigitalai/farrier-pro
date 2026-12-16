@@ -113,8 +113,15 @@ async function receiptHtml(invoiceId) {
     const showUnit = qty > 1 && (!item.cardPriced || item.cardUnitExact);
     return `<tr><td>${escapeHtml(svc)}${horse ? `<div class="sub">${escapeHtml(horse)}</div>` : ''}${showUnit ? `<div class="sub">${horse.includes('×') ? `${escapeHtml(dollars(unit))} each` : `${qty} × ${escapeHtml(dollars(unit))}`}</div>` : ''}</td><td class="r">${escapeHtml(dollars(line))}</td></tr>`;
   }).join('');
-  const payments = (Array.isArray(inv.payments) ? inv.payments : []).map(p =>
-    `<tr><td>Paid ${escapeHtml(fmtDate(p.date, tz))}<div class="sub">${escapeHtml(p.memo || p.method || '')}</div></td><td class="r">${escapeHtml(dollars(p.amount))}</td></tr>`).join('');
+  // Each payment: date, the masked card ("Visa •••• 4242") or the method, and for a card payment the
+  // transaction type and the network's authorization code when there is one.
+  const payments = (Array.isArray(inv.payments) ? inv.payments : []).map((p) => {
+    const isCard = p.method === 'credit_card' || P.isCardMethod(p.method);
+    const m = String(p.memo || '').match(/^(.+) ending (\d{4})$/);
+    const detail = m ? `${m[1]} •••• ${m[2]}` : String(p.memo || p.method || '');
+    const ref = isCard ? ['Sale', p.approvalCode ? `Authorization code ${p.approvalCode}` : ''].filter(Boolean).join(' · ') : '';
+    return `<tr><td>Paid ${escapeHtml(fmtDate(p.date, tz))}<div class="sub">${escapeHtml(detail)}</div>${ref ? `<div class="sub">${escapeHtml(ref)}</div>` : ''}</td><td class="r">${escapeHtml(dollars(p.amount))}</td></tr>`;
+  }).join('');
   const refunds = (Array.isArray(inv.refunds) ? inv.refunds : []).map(r =>
     `<tr><td>Refunded ${escapeHtml(fmtDate(r.date, tz))}</td><td class="r">−${escapeHtml(dollars(r.amount))}</td></tr>`).join('');
   const status = inv.status === 'refunded' ? ['REFUNDED', '#b45309'] : inv.status === 'paid' ? ['PAID', '#059669'] : inv.status === 'partial' ? ['PARTIALLY PAID', '#b45309'] : null;
@@ -131,7 +138,7 @@ async function receiptHtml(invoiceId) {
   <div class="sub">${dated ? escapeHtml(dated) : ''}${inv.customerName ? `${dated ? '<br>' : ''}Bill to: ${escapeHtml(inv.customerName)}` : ''}</div></div>
   ${status ? `<span class="badge" style="color:${status[1]};border-color:${status[1]}">${status[0]}</span>` : ''}</div>
   <table>${rows}${adjRow}<tr class="tot"><td>Total</td><td class="r">${escapeHtml(totalShown)}</td></tr>${payments}${refunds}${owed}</table>
-  ${P.cashSavingsText(inv) ? `<div class="sub" style="margin-top:.6rem">${escapeHtml(P.cashSavingsText(inv))}</div>` : ''}
+  ${P.cashSavingsText(inv) || P.cardPriceNote(inv) ? `<div class="sub" style="margin-top:.6rem">${escapeHtml(P.cashSavingsText(inv) || P.cardPriceNote(inv))}</div>` : ''}
 </div>`;
 }
 
