@@ -623,6 +623,69 @@ test('a cash deposit then a card payment keeps cash-price lines and the adjustme
   assert.equal(P.cardPricedItems(odd), null);
 });
 
+test('the pay link shows the card price and the cash price before any card form is made', async () => {
+  newInvoice('inv070', { cardPriceRate: 0.0375, total: 260, invoiceNumber: '1042',
+    items: [{ description: 'Full set', amount: 200, unitPrice: 200, qty: 1 }, { description: 'Trim', amount: 60, unitPrice: 60, qty: 1 }] });
+  const res = fakeRes();
+  await payPage({ query: { invoice: 'inv070' } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.location, '');
+  assert.equal(kadima.forms.length, 0, 'nothing is created at the processor yet');
+  for (const text of ['Card price', 'Cash price', '$207.50', '$62.25', '$269.75', '$200.00', '$60.00', '$260.00', 'Save $9.75', 'Pay by card $269.75', 'Pay by cash or check $260.00']) {
+    assert.ok(res.body.includes(text), `page should show ${text}`);
+  }
+  assert.ok(res.body.includes('/pay/inv070?go=1'));
+  // "Pay by card" goes on to the processor's form, charged the card price shown.
+  const go = fakeRes();
+  await payPage({ query: { invoice: 'inv070', go: '1' } }, go);
+  assert.equal(go.statusCode, 303);
+  assert.match(go.location, /kadimadashboard\.com/);
+  assert.equal(kadima.forms.length, 1);
+  assert.equal(kadima.forms[0].amount, 269.75);
+});
+
+test('the price page is skipped when there is no separate card price, and after a cancel', async () => {
+  // Card price waived on this invoice.
+  newInvoice('inv071', { cardPriceRate: 0.0375, cardFeeWaived: true, total: 100, items: [{ description: 'Trim', amount: 100, qty: 1 }] });
+  const waived = fakeRes();
+  await payPage({ query: { invoice: 'inv071' } }, waived);
+  assert.equal(waived.statusCode, 303);
+  // An invoice from before dual pricing.
+  newInvoice('inv072', { total: 100, items: [{ description: 'Trim', amount: 100, qty: 1 }] });
+  const old = fakeRes();
+  await payPage({ query: { invoice: 'inv072' } }, old);
+  assert.equal(old.statusCode, 303);
+  // Coming back after a cancel shows "Payment not completed", not the price page.
+  const inv = newInvoice('inv073', { cardPriceRate: 0.0375, total: 100, items: [{ description: 'Trim', amount: 100, qty: 1 }] });
+  await K.createKadimaPage(CREDS, 'inv073', inv);
+  const canceled = fakeRes();
+  await payPage({ query: { invoice: 'inv073', canceled: '1' } }, canceled);
+  assert.match(canceled.body, /Payment not completed/);
+});
+
+test('after a part payment the price page shows the balance at both prices, without line items', async () => {
+  newInvoice('inv074', { cardPriceRate: 0.0375, total: 260, status: 'partial', items: [{ description: 'Full set', amount: 260, qty: 1 }],
+    payments: [{ amount: 100, creditAmount: 100, method: 'cash', date: new Date().toISOString() }] });
+  const res = fakeRes();
+  await payPage({ query: { invoice: 'inv074' } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.ok(res.body.includes('Balance due'));
+  assert.ok(res.body.includes('$166.00'));
+  assert.ok(res.body.includes('$160.00'));
+  assert.ok(!res.body.includes('Full set'));
+});
+
+test('the price page tells the customer about Zelle and Venmo when the farrier takes them', async () => {
+  store.set(`farriers/${FARRIER}`, { businessName: 'Spatz Farrier Co', zelleVenmoNote: true, zelleContact: 'pay@spatz.example', venmoHandle: 'spatz' });
+  newInvoice('inv075', { cardPriceRate: 0.0375, total: 100, items: [{ description: 'Trim', amount: 100, qty: 1 }] });
+  const res = fakeRes();
+  await payPage({ query: { invoice: 'inv075' } }, res);
+  assert.ok(res.body.includes('Zelle or Venmo'));
+  assert.ok(res.body.includes('pay@spatz.example'));
+  assert.ok(res.body.includes('venmo.com/spatz'));
+  assert.ok(res.body.includes('Spatz Farrier Co'));
+});
+
 test('pages that belong to no farrier still show the FarriTech logo', async () => {
   const res = fakeRes();
   await payPage({ query: { invoice: 'doesNotExist01' } }, res);

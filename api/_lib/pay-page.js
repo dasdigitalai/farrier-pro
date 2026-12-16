@@ -76,6 +76,12 @@ function page(res, status, title, message, extra = '') {
   .rcpt td { padding:.45rem 0; border-bottom:1px solid rgba(100,116,139,.15); vertical-align:top; }
   .rcpt td.r { text-align:right; white-space:nowrap; padding-left:.75rem; }
   .rcpt tr.tot td { font-weight:700; }
+  .rcpt th { font-size:.7rem; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); text-align:right; padding:0 0 .35rem .75rem; border-bottom:1px solid rgba(100,116,139,.25); }
+  .rcpt th:first-child { text-align:left; padding-left:0; }
+  .opt { margin-top:1rem; border:2px solid rgba(100,116,139,.3); border-radius:10px; padding:14px; text-align:center; }
+  .opt .oh { font-weight:700; } .opt p { margin:.35rem 0 0; font-size:.85rem; }
+  a.btn.alt { background:#008CFF; }
+  .fine { margin-top:1rem; font-size:.78rem; color:var(--muted); line-height:1.45; text-align:left; }
   body.embed { padding:8px; } body.embed .card { margin:0 auto; box-shadow:none; padding:20px 16px; }
 </style></head><body${res._embed ? ' class="embed"' : ''}><div class="card">${brandHeader(res._brand)}<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>${extra}<div class="foot">Powered by FarriTech</div></div></body></html>`);
 }
@@ -133,6 +139,44 @@ async function paidPage(res, invoiceId, title, message) {
   return page(res, 200, title, message, await receiptHtml(invoiceId).catch(() => ''));
 }
 
+// ── Both prices, before the card form ──
+// When the invoice has a card price (dual pricing), the pay link opens this page first, so the customer
+// sees the card price and the cash price before they authorize anything. "Pay by card" goes on to the
+// processor's form (same link with ?go=1). Nothing is created at the processor until then. Invoices
+// without a separate card price (waived, or from before dual pricing) go straight to the form.
+// Coming back from a processor (or after a cancel) never lands here: those links are handled first.
+const showsPriceChoice = (req, invoice) => !req.query?.go && !req.query?.canceled && P.dualPrices(invoice).card !== null;
+
+async function priceChoicePage(res, invoiceId, invoice) {
+  const { cash, card } = P.dualPrices(invoice);
+  const number = invoice.invoiceNumber || '';
+  const farrier = await getDoc(`farriers/${invoice.farrierId}`).catch(() => null);
+  const lines = P.openCardPricedItems(invoice);
+  const cashItems = Array.isArray(invoice.items) ? invoice.items : [];
+  const rows = (lines || []).map((item, i) => {
+    let svc = String(item?.serviceNameSnapshot || item?.description || 'Service').trim();
+    if (svc === 'Custom Service (enter manually)') svc = 'Custom Service';
+    const horse = P.itemHorseLabel(item);
+    return `<tr><td>${escapeHtml(svc)}${horse ? `<div class="sub">${escapeHtml(horse)}</div>` : ''}</td><td class="r">${escapeHtml(P.money(P.toCents(item.amount)))}</td><td class="r">${escapeHtml(P.money(P.itemCashCents(cashItems[i])))}</td></tr>`;
+  }).join('');
+  const label = lines ? 'Total' : 'Balance due';
+  const zv = !!farrier?.zelleVenmoNote;
+  const alt = P.altPayNote(farrier);
+  const venmo = P.venmoPayUrl(farrier, invoice);
+  const who = res._brand?.name ? escapeHtml(res._brand.name) : 'your farrier';
+  const extra = `<div class="rcpt"><table>
+    <tr><th></th><th>Card price</th><th>Cash price</th></tr>${rows}
+    <tr class="tot"><td>${label}</td><td class="r">${escapeHtml(P.money(card))}</td><td class="r">${escapeHtml(P.money(cash))}</td></tr>
+  </table></div>
+  <a class="btn" href="/pay/${encodeURIComponent(invoiceId)}?go=1">Pay by card ${escapeHtml(P.money(card))}</a>
+  <div class="opt"><div class="oh">Pay by cash or check ${escapeHtml(P.money(cash))}</div>
+    <p>Save ${escapeHtml(P.money(card - cash))}. Pay ${who} directly.</p>
+    ${alt ? `<p>${escapeHtml(alt)}</p>` : ''}
+    ${venmo ? `<a class="btn alt" href="${escapeHtml(venmo)}">Pay ${escapeHtml(P.money(cash))} with Venmo</a>` : ''}</div>
+  <div class="fine">Card payments are charged the card price. The lower cash price applies when you pay by cash or check${zv ? ', Zelle or Venmo' : ''}.</div>`;
+  return page(res, 200, `Invoice #${number}`, "Choose how you'd like to pay.", extra);
+}
+
 export async function payPage(req, res) {
   const invoiceId = String(req.query?.invoice || '');
   if (!/^[A-Za-z0-9_-]{6,128}$/.test(invoiceId)) return page(res, 404, 'Invoice not found', 'This payment link is not valid. Please contact your farrier.');
@@ -174,6 +218,7 @@ export async function payPage(req, res) {
     const stripe = new Stripe(key);
     const expected = P.getChargeCents(invoice, 'card_link');
     if (expected <= 0) return page(res, 200, 'Nothing owed', `There's no balance due on Invoice #${number}.`);
+    if (showsPriceChoice(req, invoice)) return await priceChoicePage(res, invoiceId, invoice);
 
     // Reuse the open session if it's still for the right amount.
     if (invoice.checkoutSessionId) {
@@ -240,6 +285,7 @@ async function iposPayPage(req, res, invoiceId, invoice, creds) {
   const expected = P.getChargeCents(invoice, 'card_link');
   if (expected <= 0) return page(res, 200, "Nothing owed", `There's no balance due on Invoice #${number}.`);
   if (req.query?.canceled) return page(res, 200, 'Payment not completed', `Your payment for Invoice #${number} wasn't completed.`, retry(expected));
+  if (showsPriceChoice(req, invoice)) return await priceChoicePage(res, invoiceId, invoice);
 
   res.setHeader('Cache-Control', 'no-store');
   const open = reusableIposPage(invoice, expected);
@@ -291,6 +337,7 @@ async function kadimaPayPage(req, res, invoiceId, invoice, creds) {
   const expected = P.getChargeCents(invoice, 'card_link');
   if (expected <= 0) return page(res, 200, 'Nothing owed', `There's no balance due on Invoice #${number}.`);
   if (req.query?.canceled) return page(res, 200, 'Payment not completed', `Your payment for Invoice #${number} wasn't completed.`, retry(expected));
+  if (showsPriceChoice(req, invoice)) return await priceChoicePage(res, invoiceId, invoice);
 
   res.setHeader('Cache-Control', 'no-store');
   try {
